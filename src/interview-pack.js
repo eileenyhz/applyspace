@@ -1,8 +1,13 @@
 import { api, button, e, HttpError, resumePdf, safeURL, saveDownload } from "./ui.js";
 
 export function interviewPackButton(applicationId, invitationId = "") {
-  return button("Interview prep pack", "interview-pack", "",
-    'data-app="' + e(applicationId) + '" data-invite="' + e(invitationId) + '"');
+  return button(
+    "Interview prep pack",
+    "interview-pack",
+    "primary prep-pack",
+    'aria-haspopup="dialog" data-app="' + e(applicationId) + '" data-invite="' + e(invitationId) + '"',
+    "pack",
+  );
 }
 
 function sourcesMarkup(sections) {

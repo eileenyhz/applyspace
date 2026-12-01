@@ -22,20 +22,14 @@ export function eventEditButton(ev, appId) {
 export function inboxInvitationActions(invite) {
   if (!invite.application_id)
     return button("Match application", "match", "primary", idAttr(invite.id));
-  const open = interviewPackButton(invite.application_id, invite.id) + link(
-    "Open #" + invite.code,
-    "application/" + invite.application_id,
+  const schedule = !invite.event_id && invite.application_stage !== "result"
+    ? button("Schedule interview", "schedule-invite", "", idAttr(invite.id))
+    : "";
+  return (
+    interviewPackButton(invite.application_id, invite.id) +
+    schedule +
+    link("Open #" + invite.code, "application/" + invite.application_id)
   );
-  if (!invite.event_id && invite.application_stage !== "result")
-    return (
-      button(
-        "Schedule interview",
-        "schedule-invite",
-        "primary",
-        idAttr(invite.id),
-      ) + open
-    );
-  return open;
 }
 
 export function pendingRoleInvitations(app) {
