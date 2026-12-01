@@ -37,6 +37,19 @@ import { importJob } from "./job-import.js";
 import { attachRoleFile, removeRoleFile } from "./role-files.js";
 import { findCaptureMatches, supplementPosting } from "./intake.js";
 import {
+  accountIdentity,
+  loginAccount,
+  logoutAccount,
+  registerAccount,
+  signInGoogleAccount,
+} from "./accounts.js";
+import {
+  clearGoogleChallenge,
+  googleClientId,
+  startGoogleChallenge,
+  verifyGoogleCredential,
+} from "./google-auth.js";
+import {
   confirmTranscript,
   changeDocumentKind,
   extractPdfText,
@@ -53,12 +66,45 @@ const hostedAuth = {
   signOut: "/signout-with-chatgpt?return_to=%2F",
   local: false,
 };
-export async function handleApi(req, env, account, auth = hostedAuth) {
+function workspaceChanged(req, actor) {
+  const expected = req.headers.get("x-applyspace-workspace");
+  if (!expected || expected === actor?.id) return null;
+  return json({
+    code: "workspace_changed",
+    error: "Your active account changed. Reopen the workspace to continue.",
+  }, 409);
+}
+export async function handleApi(req, env, platformAccount, auth = hostedAuth) {
   try {
     const url = new URL(req.url),
       path = url.pathname.split("/").slice(2),
       [resource, id, op] = path;
     const method = req.method;
+    if (resource === "auth") {
+      if (method !== "POST") missing();
+      sameOriginWrite(req);
+      if (!env.DB || !env.BUCKET)
+        reject(503, "Account access is temporarily unavailable.");
+      if (path.length === 2) {
+        if (id === "register") return await registerAccount(req, env, auth);
+        if (id === "login") return await loginAccount(req, env, auth);
+        if (id === "logout") {
+          const changed = req.headers.has("x-applyspace-workspace") &&
+            workspaceChanged(req, await accountIdentity(req, env, auth));
+          return changed || await logoutAccount(req, env, auth);
+        }
+        if (id === "google") {
+          const profile = await verifyGoogleCredential(req, env);
+          const response = await signInGoogleAccount(req, env, auth, profile);
+          return clearGoogleChallenge(req, response);
+        }
+      }
+      if (path.length === 3 && id === "google" && op === "challenge")
+        return await startGoogleChallenge(req, env);
+      missing();
+    }
+    const productAccount = env.DB ? await accountIdentity(req, env, auth) : null;
+    const account = productAccount || platformAccount;
     if (resource === "guest" && path.length === 1) {
       if (!["POST", "DELETE"].includes(method)) missing();
       sameOriginWrite(req);
@@ -66,6 +112,10 @@ export async function handleApi(req, env, account, auth = hostedAuth) {
         reject(503, "Guest access is temporarily unavailable.");
       if (method === "POST") return await startGuest(req, env, auth, account);
       if (account) reject(409, "You are signed in to a personal workspace.");
+      if (req.headers.has("x-applyspace-workspace")) {
+        const changed = workspaceChanged(req, await guestIdentity(req, env));
+        if (changed) return changed;
+      }
       return await endGuest(req, env, auth);
     }
     const actor = account || (env.DB ? await guestIdentity(req, env) : null);
@@ -75,12 +125,17 @@ export async function handleApi(req, env, account, auth = hostedAuth) {
         signedIn: !!actor,
         guest,
         guestAvailable: !!(env.DB && env.BUCKET),
+        googleAvailable: !!(env.DB && env.BUCKET && googleClientId(env)),
+        accountProvider: productAccount?.provider ||
+          (platformAccount ? (auth.local ? "local" : "chatgpt") : guest ? "guest" : null),
         workspaceKey: actor?.id || null,
         profile: actor ? { name: actor.name, email: actor.email } : null,
         aiEnabled: !guest && !!env.OPENAI_API_KEY,
         ...auth,
       });
     }
+    const changed = workspaceChanged(req, actor);
+    if (changed) return changed;
     if (!actor?.id) reject(401, "Sign in to open your workspace.");
     if (!env.DB || !env.BUCKET)
       reject(503, "Storage is temporarily unavailable.");

@@ -1,10 +1,15 @@
 # ApplySpace API
 
-All routes share the application’s origin. Hosted requests use the identity verified by Sites. Local requests use an HTTP-only account session. API consumers operating within an authenticated browser session must send `X-ApplySpace-Request: 1` on mutations. JSON bodies require `Content-Type: application/json`. File uploads use multipart form data. The server assigns ownership. Never send a user ID as an authorization mechanism.
+All routes share the application’s origin. An ApplySpace account session uses an HTTP-only cookie. Without that session, the server checks the verified Sites identity (or the existing local login on loopback), followed by a guest session. Site access rules apply before the hosted API receives the request. Send `X-ApplySpace-Request: 1` on all mutations, including registration and login. JSON bodies require `Content-Type: application/json`. File uploads use multipart form data. The server assigns ownership from the active session or verified identity.
 
 | Method and path | Request / result |
 | --- | --- |
-| `GET /api/session` | Sign-in state, an account-scoped workspace identifier for recovering drafts, display profile, account URLs and AI availability. Safe when signed out. |
+| `GET /api/session` | Safe when signed out. Returns `signedIn`, `workspaceKey`, `profile`, `accountProvider` (password, google, chatgpt, local, guest or null), `googleAvailable`, guest and AI availability, and platform account URLs. |
+| `POST /api/auth/register` | Send `username`, `password` and optionally `displayName`. Creates an ApplySpace account and starts a session in this browser. |
+| `POST /api/auth/login` | Send `username` and `password` to start an ApplySpace session for an existing account. |
+| `POST /api/auth/logout` | Revokes this browser’s ApplySpace session and clears its cookie. Existing native and guest sessions have separate sign-out controls. |
+| `POST /api/auth/google/challenge` | When Google is configured, returns `clientId` and a one-time `nonce` for Google Identity Services. Keep the challenge cookie in the same browser. |
+| `POST /api/auth/google` | Send the Google button callback's `credential` (ID token). The server validates it against the challenge and starts a session for the Google subject. A first sign-in creates that subject’s workspace. |
 | `POST /api/guest`, `DELETE /api/guest` | Start an isolated guest workspace in this browser or exit it and remove guest records. Guest access does not enable model drafting. |
 | `GET /api/applications` | `q`, `stage`, `sort=updated/company/applied/next`, `locked=1`, `submitted=1`, `active=1`, `due=1`, `page`, `limit`. Returns rows, stage counts, total and page information. |
 | `POST /api/import-job` | Submit `{url}` for a single supported public listing. Returns `source, company, role, location, workMode, posting` for editable review. A true `companyInferred` flags an employer name suggested from the board identifier. A separate application save confirms the capture. |
@@ -37,6 +42,8 @@ All routes share the application’s origin. Hosted requests use the identity ve
 | `POST /api/applications/:id/points` | `text, source, quote`. Sources are personal, resume, posting or note. A cited quote must exactly match the immutable source. |
 | `PATCH /api/points/:id` | `revision, text, status`. Status is draft, added or dismissed. Source attribution is retained. |
 | `POST /api/applications/:id/generate` | `consent: true`. Optional OpenAI-backed drafting. It requires the site secret and a locked record. The server checks quotes before saving. |
+
+Clients can send the current session’s `workspaceKey` in the optional `X-ApplySpace-Workspace` header on workspace data requests. If another tab signs in to a different account, the server rejects a stale tab’s request with HTTP 409 and `code: "workspace_changed"`. Fetch the current session and reload that workspace before submitting further changes.
 
 A 401 response asks the visitor to sign in. Inaccessible records return 404. A 409 response signals a stale revision, locked packet, time conflict or another domain conflict. Keep form input visible and reload the current record before retrying a stale edit. A 503 from generation means the provider is not configured. Data endpoints return private, noncached responses.
 

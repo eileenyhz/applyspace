@@ -19,7 +19,9 @@
     "esbuild": "0.28.0"
   },
   "dependencies": {
+    "@noble/hashes": "2.0.1",
     "htmlparser2": "10.0.0",
+    "jose": "6.2.19",
     "unpdf": "1.6.2"
   }
 }

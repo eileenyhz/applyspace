@@ -1,6 +1,8 @@
 # Three-participant usability test
 
-Recruit three students who are currently applying to internships or new-grad roles. Give each tester access to the site and have them choose their own account or browser guest session. For on-site testing on a shared computer, exit the guest session between participants. Each account begins with an empty workspace. Use fictional posting text and a synthetic résumé supplied by the moderator. Ask for permission before recording.
+Recruit three students who are currently applying to internships or new-grad roles. Send each participant the [account page](https://applyspace-demo.sunsetz.chatgpt.site/#account). For a restricted deployment, grant them site access first. Ask each participant to create their own ApplySpace account, use Google if the button is available, or continue as a guest. Record which entry point they chose and whether they reached their empty workspace without help. Start timing the capture task after sign-in.
+
+Use a fresh browser profile per participant on a shared computer. Exit the guest session at the end of a guest test. For a returning participant, use their original sign-in method to find the saved submission again. Use fictional posting text and a synthetic résumé supplied by the moderator. Ask for permission before recording.
 
 | Task | Participant prompt | Moderator records |
 | --- | --- | --- |
@@ -12,7 +14,7 @@ After the timed tasks, give each participant one active link from a supported jo
 
 For the second task, the moderator prepares two distinct submissions before timing. Use the design persona Alex, with Figma PM (v4, Accessible Editor first) and UX Research (v2, Campus Transit Study first). Enter both through the normal capture, résumé and lock flows. Also create a later working version for the PM file. Use the IDs actually assigned by the server. These records belong only to that test account.
 
-For the third task, schedule an interview a few days ahead. If model drafting is available, ask the participant to verify and edit a generated point. If it is unavailable, ask them to create a cited point manually and mark AI drafting as untested. Record local timezone and grant each participant access before a remote session.
+For the third task, schedule an interview a few days ahead. If model drafting is available, ask the participant to verify and edit a generated point. If it is unavailable, ask them to create a cited point manually and mark AI drafting as untested. Record local timezone.
 
 | Participant | Capture time / work mode | Recall time / role / version | Source checked | Edit and calendar return | Perceived control (1–5) | Observed hesitation |
 | --- | --- | --- | --- | --- | --- | --- |

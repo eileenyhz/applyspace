@@ -8,6 +8,8 @@ import {
 } from "./intake.js";
 import {
   api,
+  bindWorkspace,
+  downloadCalendar,
   HttpError,
   e,
   icon,
@@ -27,7 +29,7 @@ import {
 import { eventForm, eventPolicyField } from "./interview.js";
 import {
   shell,
-  signedOut,
+  accountPage,
   applications,
   library,
   inbox,
@@ -52,6 +54,7 @@ import {
 } from "./documents.js";
 import { persistAngle } from "./angle-note.js";
 import { listFilter, listHash } from "./list-state.js";
+import { mountGoogleSignIn } from "./account.js";
 
 const root = document.querySelector("#app"),
   modal = document.querySelector("#modal"),
@@ -72,6 +75,42 @@ let sequence = 0,
   pickerSequence = 0;
 let pendingEvent = null;
 let conflictRecord = null;
+let accountDestination = "";
+let accountPending = false;
+let switchingWorkspace = false;
+const identitySignal = "applyspace:identity-change";
+let accountChannel;
+try {
+  accountChannel = new BroadcastChannel(identitySignal);
+  accountChannel.onmessage = ({ data }) => reloadWorkspace(data === "signed-out" ? "#account" : "#applications");
+} catch {
+  window.addEventListener("storage", (event) => {
+    if (event.key === identitySignal && event.newValue)
+      reloadWorkspace(event.newValue.startsWith("signed-out/") ? "#account" : "#applications");
+  });
+}
+window.addEventListener("applyspace-workspace-changed", () => reloadWorkspace("#account"));
+function reloadWorkspace(hash, signal) {
+  if (switchingWorkspace) return;
+  switchingWorkspace = true;
+  if (signal) {
+    try {
+      if (accountChannel) accountChannel.postMessage(signal);
+      else {
+        localStorage.setItem(identitySignal, signal + "/" + Date.now());
+        localStorage.removeItem(identitySignal);
+      }
+    } catch {
+      // Workspace checks still apply when browser storage is unavailable.
+    }
+  }
+  sequence++;
+  clearTimeout(searchTimer);
+  if (modal.open) modal.close();
+  root.replaceChildren();
+  history.replaceState(null, "", hash);
+  location.reload();
+}
 const libraryFilter = { q: "", page: 1, kind: "resume" };
 const versionFilter = { q: "", page: 1 };
 const route = () => {
@@ -114,7 +153,7 @@ function showError(err, form) {
       host.prepend(node);
     }
     node.textContent = message;
-    if (err.status === 409) {
+    if (err.status === 409 && !host.dataset.form?.startsWith("account-")) {
       const reload = document.createElement("button");
       reload.type = "button";
       reload.className = "text-link";
@@ -162,11 +201,22 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
         return;
       }
     }
-    session = await api("session");
+    const nextSession = await api("session");
     if (ticket !== sequence) return;
-    if (!session.signedIn) {
-      root.innerHTML = signedOut(session);
-      document.title = "Sign in · ApplySpace";
+    if (!bindWorkspace(nextSession.workspaceKey)) return;
+    session = nextSession;
+    if (!session.signedIn || view === "account") {
+      if (view !== "account") accountDestination = location.hash;
+      if (session.signedIn) accountDestination = "";
+      const registering = view === "account" && id === "register";
+      const switchingForm = Boolean(root.querySelector(".account-form"));
+      root.innerHTML = accountPage(session, registering);
+      document.title = (registering ? "Create account" : "Sign in") + " · ApplySpace";
+      if (switchingForm) document.querySelector("#welcome-title").focus();
+      if (session.googleAvailable)
+        void mountGoogleSignIn(root.querySelector("[data-google-entry]"), (credential) =>
+          signInToWorkspace("google", { credential }),
+        );
       return;
     }
     let html;
@@ -479,10 +529,19 @@ async function act(target) {
     id = target.dataset.id,
     { view } = route();
   switch (name) {
+    case "account-logout":
+      await api("auth/logout", { method: "POST" });
+      reloadWorkspace("#account", "signed-out");
+      return;
+    case "export-calendar":
+      await downloadCalendar();
+      return;
+    case "google-retry":
+      location.reload();
+      return;
     case "guest-enter":
       await api("guest", { method: "POST" });
-      history.replaceState(null, "", "#applications");
-      location.reload();
+      reloadWorkspace("#applications", "signed-in");
       return;
     case "guest-leave":
       openModal(
@@ -497,10 +556,7 @@ async function act(target) {
       await api("guest", { method: "DELETE" });
       writeIntake(session.workspaceKey, "capture", null);
       writeIntake(session.workspaceKey, "log-applied", null);
-      modal.close();
-      root.replaceChildren();
-      history.replaceState(null, "", location.pathname + location.search);
-      location.reload();
+      reloadWorkspace("#account", "signed-out");
       return;
     case "discard-intake":
       writeIntake(session.workspaceKey, view, null);
@@ -816,10 +872,30 @@ async function act(target) {
   }
 }
 const busyForms = new WeakSet();
+async function signInToWorkspace(method, data) {
+  if (accountPending) return;
+  accountPending = true;
+  const actions = root.querySelector(".welcome-actions");
+  actions.inert = true;
+  actions.setAttribute("aria-busy", "true");
+  try {
+    await api("auth/" + method, { method: "POST", data });
+    reloadWorkspace(accountDestination || "#applications", "signed-in");
+  } catch (error) {
+    accountPending = false;
+    actions.inert = false;
+    actions.removeAttribute("aria-busy");
+    throw error;
+  }
+}
 async function submitted(form) {
   const fd = new FormData(form),
     data = Object.fromEntries(fd);
   switch (form.dataset.form) {
+    case "account-login":
+    case "account-register":
+      await signInToWorkspace(form.dataset.form.slice("account-".length), data);
+      return;
     case "supplement-posting":
       await api("applications/" + active.id + "/posting", {
         method: "POST",
@@ -1031,6 +1107,7 @@ document.addEventListener("click", async (ev) => {
     if (row && !linkEl) go(row.dataset.route);
     return;
   }
+  if (target.tagName === "A") ev.preventDefault();
   if (target.disabled) return;
   target.disabled = true;
   try {
@@ -1233,5 +1310,20 @@ window.addEventListener("hashchange", () => {
   clearTimeout(searchTimer);
   window.scrollTo(0, 0);
   render();
+});
+async function checkWorkspace() {
+  if (!session || switchingWorkspace || accountPending) return;
+  try {
+    const current = await api("session");
+    bindWorkspace(current.workspaceKey);
+  } catch {
+    // A disconnected tab will retry when the user returns or makes a request.
+  }
+}
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) void checkWorkspace();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void checkWorkspace();
 });
 render();

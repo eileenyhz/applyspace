@@ -176,6 +176,47 @@ export class HttpError extends Error {
     this.status = status;
   }
 }
+let pageWorkspace;
+export function bindWorkspace(key) {
+  if (pageWorkspace !== undefined && pageWorkspace !== (key ?? null)) {
+    window.dispatchEvent(new Event("applyspace-workspace-changed"));
+    return false;
+  }
+  pageWorkspace = key ?? null;
+  return true;
+}
+async function checkedFetch(route, init, params) {
+  const isAccountEntry = route === "session" ||
+    (route.startsWith("auth/") && route !== "auth/logout") ||
+    (route === "guest" && init.method !== "DELETE");
+  if (!isAccountEntry && pageWorkspace)
+    init.headers["x-applyspace-workspace"] = pageWorkspace;
+  const response = await fetch(apiPath(route, params), init);
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    if (error?.code === "workspace_changed")
+      window.dispatchEvent(new Event("applyspace-workspace-changed"));
+    throw new HttpError(
+      response.status,
+      error?.error || "Session unavailable. Reload and sign in to ApplySpace.",
+    );
+  }
+  return response;
+}
+export async function downloadCalendar() {
+  const response = await checkedFetch("calendar.ics", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { accept: "text/calendar" },
+  });
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "ApplySpace.ics";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export async function api(
   route,
   { method = "GET", data = null, params = {} } = {},
@@ -195,7 +236,7 @@ export async function api(
       init.body = JSON.stringify(data);
     }
   }
-  const response = await fetch(apiPath(route, params), init);
+  const response = await checkedFetch(route, init, params);
   let payload;
   try {
     payload = await response.json();
@@ -205,10 +246,5 @@ export async function api(
       "Session unavailable. Reload and sign in to ApplySpace.",
     );
   }
-  if (!response.ok)
-    throw new HttpError(
-      response.status,
-      payload.error || "Could not save the change.",
-    );
   return payload;
 }

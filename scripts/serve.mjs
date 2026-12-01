@@ -21,6 +21,7 @@ const env = {
   BUCKET: store.BUCKET,
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
   OPENAI_MODEL: process.env.OPENAI_MODEL,
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
 };
 const server = createServer(async (incoming, out) => {
   try {
@@ -54,7 +55,10 @@ const server = createServer(async (incoming, out) => {
           signIn: "/account/login",
           signOut: "/account/logout",
         });
-    out.writeHead(response.status, Object.fromEntries(response.headers));
+    const headers = Object.fromEntries(response.headers);
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) headers["set-cookie"] = cookies;
+    out.writeHead(response.status, headers);
     if (response.body) Readable.fromWeb(response.body).pipe(out);
     else out.end();
   } catch {

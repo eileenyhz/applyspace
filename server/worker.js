@@ -1,6 +1,28 @@
 import { handleApi } from "./api.js";
 import { publicIdentity } from "./common.js";
+import { googleClientId } from "./google-auth.js";
 import assets from "applyspace:assets";
+
+function pageSecurity(google) {
+  const gsi = "https://accounts.google.com/gsi/";
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self'" + (google ? " " + gsi + "client" : ""),
+    "style-src 'self'" + (google ? " " + gsi + "style" : ""),
+    "connect-src 'self'" + (google ? " " + gsi : ""),
+    "frame-src 'self'" + (google ? " " + gsi : ""),
+    "font-src 'self'",
+    "img-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+  ];
+  return {
+    "content-security-policy": policy.join("; "),
+    "referrer-policy": google ? "strict-origin-when-cross-origin" : "same-origin",
+    ...(google ? { "cross-origin-opener-policy": "same-origin-allow-popups" } : {}),
+  };
+}
 
 export async function handleRequest(req, env, identity, auth) {
   const path = new URL(req.url).pathname;
@@ -16,9 +38,7 @@ export async function handleRequest(req, env, identity, auth) {
       etag: etag,
       "cache-control": "no-cache",
       "x-content-type-options": "nosniff",
-      "referrer-policy": "same-origin",
-      "content-security-policy":
-        "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
+      ...pageSecurity(!!googleClientId(env) && type.startsWith("text/html")),
     };
   if (req.headers.get("if-none-match") === etag)
     return new Response(null, { status: 304, headers });

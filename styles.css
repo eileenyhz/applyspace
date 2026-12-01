@@ -1081,6 +1081,18 @@ summary {
   padding-bottom: clamp(1rem, 2vw, 1.65rem);
   border-bottom: 1px solid var(--line);
 }
+.account-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-left: auto;
+  color: var(--focus);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.account-back:hover {
+  text-decoration: underline;
+}
 .welcome-mark,
 .welcome-icon {
   display: grid;
@@ -1106,8 +1118,8 @@ summary {
   padding-block: 1.3rem;
 }
 .welcome h1 {
-  line-height: 0.98;
-  font-size: clamp(3.25rem, 5.75vw, 5.25rem);
+  line-height: 1.04;
+  font-size: clamp(2.8rem, 4.5vw, 4.3rem);
 }
 .welcome-intro > p {
   margin: 1.25rem 0 1.9rem;
@@ -1128,9 +1140,46 @@ summary {
   font-size: 0.875rem;
   color: var(--muted);
 }
-.welcome-divider {
+.account-form {
+  display: grid;
+  gap: 1rem;
+}
+.account-form label {
+  margin-bottom: 0.3rem;
+}
+.account-form input {
+  width: 100%;
+  min-height: 2.8rem;
+}
+.account-form small,
+.account-options + small {
+  margin-top: 0.25rem;
+}
+.welcome-actions .account-alternate {
+  margin: 0.8rem 0 1rem;
+}
+.account-alternate a,
+.account-options .quiet {
+  color: var(--focus);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.15rem;
+}
+.account-options {
+  display: flex;
+  gap: 0.4rem 1.25rem;
+  flex-wrap: wrap;
   border-top: 1px solid var(--line);
-  margin: 1.25rem 0;
+  padding-top: 0.75rem;
+}
+.account-options .quiet {
+  padding-block: 0.4rem;
+}
+.google-entry {
+  margin-bottom: 1rem;
+}
+.welcome-actions[aria-busy="true"] {
+  opacity: 0.65;
 }
 .welcome-art {
   display: grid;
@@ -1581,5 +1630,12 @@ dialog header {
   }
   .mobile-account {
     display: inline;
+  }
+}
+@media (max-width: 420px) {
+  .top,
+  .top > div {
+    flex-wrap: wrap;
+    gap: 0.55rem;
   }
 }

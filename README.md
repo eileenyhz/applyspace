@@ -17,13 +17,23 @@ npm run build
 npm start
 ```
 
-Open the URL printed by the server. Choose **Open local account**, enter a username and password, and select **Create account**. Sign back into that account to retrieve its records. Rebuild and restart after making changes. The default local URL is `http://127.0.0.1:4173/`.
+Open the URL printed by the server (by default `http://127.0.0.1:4173/`). Choose **Create account** and enter a username and password. If you used the older local login, choose **Open local account** to return to your existing records. Rebuild and restart after making code changes.
 
 The local server binds to loopback. It stores account verifiers, hashed sessions and application data in SQLite, and uploaded PDFs in a private directory. Both survive a server restart. Set `APPLYSPACE_DATA_DIR` to choose the storage directory and `PORT` to change the port. The default `.applyspace-data/` is ignored by Git.
 
 ## Access
 
-Use the account button to return to a persistent personal workspace, or choose **Continue as a guest** for an individual testing session. Guest access lasts up to seven days in that browser. Exiting removes the guest workspace. ApplySpace uses the hosted ChatGPT sign-in flow and local accounts when running on loopback. The site's sharing settings determine who can reach the sign-in page.
+Open the [ApplySpace account page](https://applyspace-demo.sunsetz.chatgpt.site/#account) to create an account or sign in. Use the same sign-in method each time to retrieve your applications and résumés. A username and password work on both the hosted and local versions. Each installation stores its own accounts and records. The Google button appears when the team has configured its web client.
+
+If you previously used ChatGPT sign-in, return to that hosted workspace through the ChatGPT option or the existing signed-in workspace link. **Continue as a guest** opens a separate workspace in the current browser for up to seven days. Exiting the guest session removes its records. Signing into a personal account opens that account’s workspace.
+
+Site sharing controls who can reach the account page. For a restricted deployment, the owner must grant each remote tester site access before sending the link. On a public deployment, each visitor can reach registration and each signed-in user sees their own records.
+
+### Enable Google sign-in
+
+1. In the team’s Google Cloud project, set up Google Auth Platform branding and choose an audience. Choose **External** if participants use Google accounts outside your organization. Google’s basic sign-in flow qualifies for the testing exception and can be used without individual entries in Google's test-user list. [Google audience settings](https://support.google.com/cloud/answer/15549945)
+2. Under **Clients**, create a **Web application** client. Add `https://applyspace-demo.sunsetz.chatgpt.site` to **Authorized JavaScript origins**. For local testing, add both `http://localhost` and `http://localhost:4173`, then open ApplySpace using the latter address. The button sends its ID token through a JavaScript callback, so leave **Authorized redirect URIs** empty for this integration. [Google setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+3. In the site's environment settings, set `GOOGLE_CLIENT_ID` to the public web client ID ending in `.apps.googleusercontent.com` and deploy with that environment. For a local run, set the same variable before `npm start`. ApplySpace needs only the client ID. Open the account page, sign in with Google, sign out and sign back in with the same Google account to verify access to the same workspace.
 
 ## Use the workspace
 
@@ -35,7 +45,7 @@ Use the account button to return to a persistent personal workspace, or choose *
 
 ## Server and hosting
 
-The browser calls same-origin JSON and file endpoints. The hosted Worker uses the site's verified ChatGPT identity, Cloudflare D1 for relational data, and a private R2 bucket for PDFs. The server derives record ownership from the authenticated identity on every request. Record creation, immutable submissions and optimistic revisions are enforced in the API.
+The browser calls same-origin JSON and file endpoints. The hosted Worker resolves the active ApplySpace session, a verified Sites identity or a guest session and derives record ownership on every request. Cloudflare D1 stores accounts and application records. A private R2 bucket holds PDFs. Record creation, immutable submissions and optimistic revisions are enforced in the API.
 
 | Path | Responsibility |
 | --- | --- |

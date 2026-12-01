@@ -51,6 +51,27 @@ function pdf() {
   return form;
 }
 
+test("a stale tab cannot read, write or exit a different workspace after an account switch", async (t) => {
+  const { call, guest } = fixture(t);
+  const firstCookie = await guest();
+  const firstSession = await (await call("session", "GET", firstCookie)).json();
+  const secondCookie = await guest();
+  const stale = { "x-applyspace-workspace": firstSession.workspaceKey };
+  const data = { company: "Test studio", role: "Designer", posting: "Design tools" };
+  for (const response of [
+    await call("applications", "GET", secondCookie, undefined, null, stale),
+    await call("applications", "POST", secondCookie, data, null, stale),
+    await call("guest", "DELETE", secondCookie, undefined, null, stale),
+  ]) {
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "workspace_changed");
+  }
+  const secondSession = await (await call("session", "GET", secondCookie)).json();
+  assert.equal(secondSession.signedIn, true);
+  const current = { "x-applyspace-workspace": secondSession.workspaceKey };
+  assert.equal((await call("applications", "POST", secondCookie, data, null, current)).status, 201);
+});
+
 test("temporary workspaces require same-origin enrollment, isolate browsers and defer to real identities", async (t) => {
   const { call, guest, store } = fixture(t);
   const badOrigin = await call("guest", "POST", "", {}, null, { origin: "https://unrelated.example" });

@@ -181,3 +181,44 @@ export const invitations = sqliteTable(
     index("invitations_by_owner").on(t.owner, t.created),
   ],
 );
+
+export const productAccounts = sqliteTable("product_accounts", {
+  owner: text("owner").primaryKey(),
+  username: text("username").unique(),
+  passwordHash: text("password_hash"),
+  googleSub: text("google_sub").unique(),
+  name: text("name").notNull(),
+  email: text("email").notNull().default(""),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const accountSessions = sqliteTable(
+  "account_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    owner: owner().references(() => productAccounts.owner, {
+      onDelete: "cascade",
+    }),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [index("account_session_expiry").on(t.expiresAt)],
+);
+
+export const accountAttempts = sqliteTable(
+  "account_attempts",
+  {
+    bucketKey: text("bucket_key").primaryKey(),
+    expiresAt: integer("expires_at").notNull(),
+    attempts: integer("attempts").notNull(),
+  },
+  (t) => [index("account_attempt_expiry").on(t.expiresAt)],
+);
+
+export const googleNonceUses = sqliteTable(
+  "google_nonce_uses",
+  {
+    digest: text("digest").primaryKey(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [index("google_nonce_expiry").on(t.expiresAt)],
+);

@@ -41,28 +41,44 @@ export function shell(content, view, session) {
       .toUpperCase();
   const accountAction = (mobile = false) => {
     const style = mobile ? "mobile-account quiet" : "quiet";
-    return session.guest
+    const switchAccount = `<a href="#account" class="${style}">Switch account</a>`;
+    const leave = session.guest
       ? `<button type="button" class="guest-exit ${style}" data-act="guest-leave">Exit guest</button>`
+      : ["google", "password"].includes(session.accountProvider)
+      ? `<button type="button" class="${style}" data-act="account-logout">Sign out</button>`
       : `<a href="${e(session.signOut)}" target="_top" class="${style}">Sign out</a>`;
+    return switchAccount + leave;
   };
   return `<div class="layout"><aside class="rail"><a class="brand" href="#applications">ApplySpace</a><nav aria-label="Main navigation"><span class="eyebrow">My workspace</span>${nav.map(([route, label, g]) => `<a href="#${route}" class="nav-item ${route === active ? "active" : ""}" ${route === active ? 'aria-current="page"' : ""}>${icon(g)}${label}</a>`).join("")}</nav><div class="rail-bottom"><div class="avatar">${e(initials)}</div><div class="profile-name">${e(profile.name)}</div>${accountAction()}<div class="project-links"><a href="https://www.figma.com/design/voc9ZipphFTPIiZNM5AyG3/Team8_IDSN523_Final-Project?node-id=119-3208" target="_blank" rel="noreferrer">Design</a><a href="https://github.com/eileenyhz/applyspace" target="_blank" rel="noreferrer">GitHub</a></div></div></aside>
     <main id="main" tabindex="-1"><div class="top"><span class="eyebrow ${session.guest ? "guest-badge" : ""}">${session.guest ? "Guest workspace" : "Personal workspace"}</span><div>${accountAction(true)}<span class="today">${e(new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</span><a class="top-inbox" href="#inbox" aria-label="Interview inbox">${icon("inbox")}<span>Inbox</span></a></div></div>${content}</main></div>`;
 }
-export function signedOut(session) {
-  const signInLabel = session.local
-    ? "Open local account"
-    : "Sign in with ChatGPT";
-  const signInDescription = session.local
-    ? "Sign in or create an account to keep your applications on this computer."
-    : "Sign in to save your applications and reopen your files across devices.";
+export function accountPage(session, registering) {
+  const mode = registering ? "register" : "login";
+  const title = registering ? "Create your account" : "Sign in to ApplySpace";
+  const currentWorkspace = session.signedIn
+    ? `<a class="account-back" href="#applications">${icon("back")}Return to ${session.guest ? "guest workspace" : e(session.profile.name) + "’s workspace"}</a>`
+    : "";
+  const platformLink = session.signIn && !session.signedIn
+    ? `<a class="quiet" href="${e(session.signIn)}" target="_top">${session.local ? "Open local account" : "Sign in with ChatGPT"}</a>`
+    : "";
   return `<main class="welcome" id="main" tabindex="-1">
-    <header class="welcome-header"><span class="welcome-mark" aria-hidden="true">${icon("workspace")}</span><span class="brand">ApplySpace</span></header>
+    <header class="welcome-header"><span class="welcome-mark" aria-hidden="true">${icon("workspace")}</span><span class="brand">ApplySpace</span>${currentWorkspace}</header>
     <div class="welcome-layout"><section class="welcome-intro" aria-labelledby="welcome-title">
-      <h1 id="welcome-title">Remember<br>what you sent.</h1>
-      <p>Keep each job posting, the résumé you submitted and your interview notes in one workspace.</p>
-      <div class="welcome-actions"><a class="btn primary" href="${e(session.signIn)}" target="_top">${signInLabel}</a>
-      <p>${signInDescription}</p>
-      ${session.guestAvailable ? '<div class="welcome-divider"></div><button class="btn welcome-guest" type="button" data-act="guest-enter">Continue as guest</button><p>Try the workspace in this browser for up to 7 days. Exiting guest mode ends access to these files.</p>' : ""}</div>
+      <h1 id="welcome-title" tabindex="-1">${title}</h1>
+      <p>${session.guest ? "Your guest files stay in a separate, temporary workspace." : registering ? "Keep your postings, submitted résumés and interview notes together." : "Open your applications and pick up where you left off."}</p>
+      <div class="welcome-actions">
+        <form class="form account-form" data-form="account-${mode}" method="post" action="/api/auth/${mode}">
+          <div><label for="account-username">Username</label><input id="account-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="40" ${registering ? 'minlength="3" pattern="[A-Za-z0-9_.\\-]{3,40}" aria-describedby="username-hint"' : ""}>
+          ${registering ? '<small id="username-hint">3–40 letters, numbers, dots, dashes or underscores.</small>' : ""}</div>
+          <div><label for="account-password">Password</label><input id="account-password" name="password" type="password" autocomplete="${registering ? "new-password" : "current-password"}" required maxlength="256" ${registering ? 'minlength="15" aria-describedby="password-hint"' : ""}>
+          ${registering ? '<small id="password-hint">Use at least 15 characters. A few words work well.</small>' : ""}</div>
+          ${submit(registering ? "Create account" : "Sign in")}
+        </form>
+        <p class="account-alternate">${registering ? 'Already have an account? <a href="#account">Sign in</a>' : 'New to ApplySpace? <a href="#account/register">Create an account</a>'}</p>
+        ${session.googleAvailable ? '<div class="google-entry" data-google-entry><div data-google-button></div><p role="status">Loading Google sign-in…</p></div>' : ""}
+        ${platformLink || (!session.signedIn && session.guestAvailable) ? `<div class="account-options">${platformLink}${!session.signedIn && session.guestAvailable ? '<button class="quiet" type="button" data-act="guest-enter">Continue as guest</button>' : ""}</div>` : ""}
+        ${!session.signedIn && session.guestAvailable ? '<small>Guest access lasts up to 7 days on this browser.</small>' : ""}
+      </div>
     </section>
     <div class="welcome-art" aria-hidden="true"><div class="welcome-art-canvas">
       <div class="welcome-paper-back"></div>
@@ -199,7 +215,7 @@ export function calendar(events, week) {
   const days = Array.from({ length: 7 }, (_, i) => shiftDays(week, i)),
     active = events.filter((i) => i.status === "scheduled");
   const actions =
-    `<a class="btn" href="/api/calendar.ics" download>Export .ics</a>` +
+    `<a class="btn" href="/api/calendar.ics" download data-act="export-calendar">Export .ics</a>` +
     button("Schedule prep", "calendar-add", "primary");
   return (
     heading(
