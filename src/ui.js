@@ -39,7 +39,7 @@ const glyphs = {
   upload: "M12 16V3 M7 8l5-5 5 5 M4 15v5h16v-5",
   back: "m14 6-6 6 6 6",
   flag: "M5 21V3 M5 4c5-3 9 3 14 0v10c-5 3-9-3-14 0",
-  pack: "M7 3h9l4 4v12H7z M16 3v5h4 M4 7v15h12 M10 12h7 M10 15h5",
+  download: "M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5",
   layers: "m3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5",
 };
 export function icon(key) {

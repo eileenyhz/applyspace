@@ -6,7 +6,7 @@ export function interviewPackButton(applicationId, invitationId = "") {
     "interview-pack",
     "primary prep-pack",
     'aria-haspopup="dialog" data-app="' + e(applicationId) + '" data-invite="' + e(invitationId) + '"',
-    "pack",
+    "download",
   );
 }
 
@@ -47,7 +47,7 @@ function packContents(pack, invitationId, files) {
     <details class="pack-sources"><summary>Review saved evidence</summary>
       <div data-pack-sources>${sourcesMarkup(pack.sections)}</div>
     </details>
-    <div class="actions">${button("Download PDF", "pack-download", "primary")}${button("Copy prompt", "pack-copy")}</div>
+    <div class="actions">${button("Download PDF", "pack-download", "primary", "", "download")}${button("Copy prompt", "pack-copy")}</div>
     <p class="pack-status" role="status" aria-live="polite"></p>`;
 }
 
