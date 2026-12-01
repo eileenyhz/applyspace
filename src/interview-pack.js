@@ -14,18 +14,33 @@ function sourcesMarkup(sections) {
     return `<details><summary>${e(section.title)}</summary>${source}</details>`;
   }).join("");
 }
-function packContents(pack, invitationId) {
+function packDocuments(pack) {
+  const resume = pack.resumeFile
+    ? [{ ...pack.resumeFile, kind: "resume", sourceId: "RESUME" }] : [];
+  return resume.concat((pack.supportingFiles || []).map(file => ({ ...file, kind: "support" })));
+}
+
+function documentChoices(files) {
+  const supporting = files.filter(file => file.kind === "support");
+  const resume = files.find(file => file.kind === "resume");
+  return `${resume ? `<label class="check"><input type="checkbox" name="includeResume" data-pack-file value="${e(resume.id)}" checked><span>Submitted résumé PDF <strong>${e(resume.filename)}</strong><small>Saved résumé text is always included.</small></span></label>` : ""}
+    ${supporting.length ? `<fieldset><legend>Supporting documents</legend>
+      <p>These files are attached to this role. Their submission status is unconfirmed.</p>
+      ${supporting.map(file => `<label class="check"><input type="checkbox" name="includeSupport" data-pack-file value="${e(file.id)}" checked><span>${e(file.filename)}</span></label>`).join("")}</fieldset>` : ""}`;
+}
+
+function packContents(pack, invitationId, files) {
   const missing = pack.sections.filter((section) => section.availability === "missing");
   return `<p class="pack-role"><strong>${e(pack.company)}</strong> · ${e(pack.role)} · #${e(pack.code)}</p>
-    <p>Attach this PDF to your chosen AI chat, then paste the prompt. The PDF also includes a copy of the prompt.</p>
+    <p>Download one PDF, attach it to your AI chat, and paste the interview prompt.</p>
+    <label>Interview prompt<textarea readonly rows="3" data-pack-prompt>${e(pack.prompt)}</textarea></label>
     ${missing.length ? `<p class="notice"><strong>Missing from this record</strong><br>${e(missing.map((section) => section.title).join(", "))}</p>` : ""}
     <div class="pack-controls">
-      ${pack.resumeFile ? `<label class="check"><input type="checkbox" name="includeResume" checked><span>Append original résumé pages <strong>${e(pack.resumeFile.filename)}</strong><small>Uncheck to omit these pages. Any saved résumé text stays in the pack.</small></span></label>` : ""}
+      ${documentChoices(files)}
       ${invitationId ? '<label class="check"><input type="checkbox" name="includeInvitation"><span>Include full invitation message<small>May include contact details or meeting links.</small></span></label>' : ""}
     </div>
-    <details class="pack-sources"><summary>Review sources and prompt</summary>
+    <details class="pack-sources"><summary>Review saved evidence</summary>
       <div data-pack-sources>${sourcesMarkup(pack.sections)}</div>
-      <label>AI prompt<textarea readonly rows="6" data-pack-prompt>${e(pack.prompt)}</textarea></label>
     </details>
     <div class="actions">${button("Download PDF", "pack-download", "primary")}${button("Copy prompt", "pack-copy")}</div>
     <p class="pack-status" role="status" aria-live="polite"></p>`;
@@ -52,10 +67,11 @@ export async function openInterviewPack(openModal, modal, applicationId, invitat
     return;
   }
   if (!visible()) return;
-  panel.innerHTML = packContents(pack, invitationId);
+  const files = packDocuments(pack);
+  panel.innerHTML = packContents(pack, invitationId, files);
   const status = panel.querySelector(".pack-status");
   const controls = Array.from(panel.querySelectorAll("input, button"));
-  const includeResume = panel.querySelector('[name="includeResume"]');
+  const fileChoices = Array.from(panel.querySelectorAll("[data-pack-file]"));
   const includeInvitation = panel.querySelector('[name="includeInvitation"]');
   const prompt = panel.querySelector("[data-pack-prompt]");
   const download = panel.querySelector('[data-act="pack-download"]');
@@ -74,7 +90,7 @@ export async function openInterviewPack(openModal, modal, applicationId, invitat
     try {
       const updated = await load(includeInvitation.checked);
       if (!visible()) return;
-      pack = updated;
+      pack.sections = updated.sections;
       const sourceList = panel.querySelector("[data-pack-sources]");
       sourceList.innerHTML = sourcesMarkup(pack.sections);
       prompt.value = pack.prompt;
@@ -94,7 +110,6 @@ export async function openInterviewPack(openModal, modal, applicationId, invitat
       if (visible()) setStatus("Prompt copied. Attach the downloaded PDF in your AI chat.");
     } catch {
       if (!visible()) return;
-      panel.querySelector(".pack-sources").open = true;
       prompt.focus();
       prompt.select();
       setStatus("Prompt selected. Use your device’s Copy command.");
@@ -105,31 +120,55 @@ export async function openInterviewPack(openModal, modal, applicationId, invitat
     busy(true);
     setStatus("Preparing your PDF…");
     try {
-      const [{ renderInterviewPack }, original] = await Promise.all([
-        import("/pack-pdf.js"),
-        includeResume?.checked ? resumePdf(pack.resumeFile.id) : null,
-      ]);
+      const { renderInterviewPack } = await import("/pack-pdf.js");
       if (!visible()) return;
-      const bytes = await renderInterviewPack(pack, original ? new Uint8Array(await original.arrayBuffer()) : undefined);
+      const selected = new Set(fileChoices.filter(choice => choice.checked).map(choice => choice.value));
+      async function* selectedPages() {
+        for (const file of files) {
+          if (!visible()) return;
+          if (!selected.has(file.id)) continue;
+          setStatus("Adding " + file.filename + "…");
+          try {
+            const blob = await resumePdf(file.id);
+            yield { ...file, bytes: new Uint8Array(await blob.arrayBuffer()) };
+          } catch (error) {
+            const failure = new Error("Could not read " + file.filename + ". " +
+              (error instanceof HttpError ? error.message : "Try again or leave this file out."));
+            failure.fileId = file.id;
+            throw failure;
+          }
+        }
+      }
+      const bytes = await renderInterviewPack(pack, selectedPages());
       if (!visible()) return;
       saveDownload(new Blob([bytes], { type: "application/pdf" }), pack.filename);
       setStatus("Download started. You can now attach the PDF to your AI chat.");
     } catch (error) {
       if (!visible()) return;
       setStatus(error instanceof Error && error.message ? error.message : "Could not build the PDF. Try again.", true);
-      if (includeResume?.checked) {
+      const failedFile = files.find(file => file.id === error?.fileId);
+      if (failedFile) {
         status.append(" ");
+        const skip = document.createElement("button");
+        skip.type = "button";
+        skip.className = "text-link";
+        skip.textContent = "Retry without this file";
+        skip.addEventListener("click", () => {
+          fileChoices.find(choice => choice.value === failedFile.id).checked = false;
+          download.click();
+        });
+        status.append(skip, " ");
         const separate = document.createElement("button");
         separate.type = "button";
         separate.className = "text-link";
-        separate.textContent = "Download résumé separately";
+        separate.textContent = "Download original separately";
         separate.addEventListener("click", async () => {
           separate.disabled = true;
           try {
-            const file = await resumePdf(pack.resumeFile.id);
-            if (visible()) saveDownload(file, pack.resumeFile.filename);
+            const file = await resumePdf(failedFile.id);
+            if (visible()) saveDownload(file, failedFile.filename);
           } catch (problem) {
-            if (visible()) setStatus(problem instanceof HttpError ? problem.message : "Could not download the original résumé.", true);
+            if (visible()) setStatus(problem instanceof HttpError ? problem.message : "Could not download the original file.", true);
           } finally {
             separate.disabled = false;
           }

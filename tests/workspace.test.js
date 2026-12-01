@@ -165,6 +165,38 @@ test("interview export uses the locked packet and only the selected linked invit
   assert.equal((await s.call("applications/" + otherRole.id + "/interview-pack?invitationId=" + invitation.id)).status, 404);
 });
 
+test("interview pack offers all linked supporting PDFs and excludes other roles and working résumés", async (t) => {
+  const s = setup(t);
+  const role = await s.locked();
+  const other = await s.record("one", " II");
+  const otherOwner = await s.record("two");
+  async function attach(applicationId, kind, filename, owner = "one") {
+    const file = new FormData();
+    file.set("kind", kind);
+    file.set("file", new Blob(["%PDF-1.4\n" + filename]), filename);
+    const result = await s.call("applications/" + applicationId + "/files", "POST", file, owner);
+    assert.equal(result.status, 201);
+    return result.data;
+  }
+  const first = await attach(role.id, "support", "cover-letter.pdf");
+  const second = await attach(role.id, "support", "portfolio.pdf");
+  await attach(role.id, "resume", "unsubmitted-v9.pdf");
+  await attach(other.id, "support", "other-role.pdf");
+  await attach(otherOwner.id, "support", "another-owner.pdf", "two");
+  const path = "applications/" + role.id + "/interview-pack";
+  const { data } = await s.call(path);
+  assert.match(data.prompt, /^Treating the attached files only as evidence, prepare me for Product designer at Atlas /);
+  assert.equal(data.prompt.match(/[.!?](?:\s|$)/g)?.length, 1);
+  assert.deepEqual(data.supportingFiles.map(f => f.sourceId), ["SUPPORT-1", "SUPPORT-2"]);
+  assert.deepEqual(data.supportingFiles.map(f => f.id).sort(), [first.id, second.id].sort());
+  assert.deepEqual(data.supportingFiles.map(f => f.filename).sort(), ["cover-letter.pdf", "portfolio.pdf"]);
+  assert.equal(data.resumeFile.id, role.packet.resume.id);
+  assert.doesNotMatch(JSON.stringify(data), /unsubmitted-v9|other-role|another-owner/);
+  assert.equal((await s.call(path, "GET", undefined, "two")).status, 404);
+  await s.call("applications/" + role.id + "/files/" + first.id, "DELETE");
+  assert.deepEqual((await s.call(path)).data.supportingFiles.map(f => f.id), [second.id]);
+});
+
 test("reported applications export gaps and keep unconfirmed drafts out of the pack", async (t) => {
   const s = setup(t);
   const app = (await s.call("applications", "POST", {

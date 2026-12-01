@@ -38,15 +38,53 @@ test("export paginates searchable evidence, labels citations and appends the act
   }
 });
 
-test("invalid documents, form fields and redaction annotations require explicit text-only export", async () => {
+test("invalid documents, form fields and redaction annotations identify the file to exclude", async () => {
   const marked = await PDFDocument.create();
   const page = marked.addPage();
   page.node.addAnnot(marked.context.register(marked.context.obj({ Type: "Annot", Subtype: "Redact", Rect: [10,10,20,20] })));
   const form = await PDFDocument.create();
   form.getForm().createTextField("Name").addToPage(form.addPage());
   for (const bytes of [new Uint8Array([10]), await marked.save(), await form.save()])
-    await assert.rejects(renderInterviewPack(pack, bytes), /Deselect the original PDF/);
+    await assert.rejects(renderInterviewPack(pack, bytes), (error) =>
+      error.fileId === "fixed" && error.message.includes("submitted.pdf"));
   assert.ok((await renderInterviewPack(pack)).length > 100);
+});
+
+test("selected supporting documents keep their source IDs, page ranges and original order", async () => {
+  async function* files() {
+    for (const [id, filename, sourceId, kind, content] of [
+      ["fixed", "submitted.pdf", "RESUME", "resume", ["Résumé sample page"]],
+      ["letter", "letter.pdf", "SUPPORT-2", "support", ["Letter opening", "Letter closing"]],
+      ["chart", "chart.pdf", "SUPPORT-3", "support", ["Research chart"]],
+    ]) {
+      const original = await PDFDocument.create();
+      for (const text of content) original.addPage().drawText(text);
+      yield { id, filename, sourceId, kind, bytes: await original.save() };
+    }
+  }
+  const withPrivateFile = { ...pack, supportingFiles: [{ id: "private", filename: "omitted-private.pdf" }] };
+  const doc = await getDocumentProxy(await renderInterviewPack(withPrivateFile, files()), { verbosity: 0 });
+  try {
+    const pages = [];
+    for (let index = 1; index <= doc.numPages; index++) {
+      const page = await doc.getPage(index);
+      pages.push((await page.getTextContent()).items.map(item => item.str).join(" "));
+    }
+    assert.deepEqual(pages.slice(-4), ["Résumé sample page", "Letter opening", "Letter closing", "Research chart"]);
+    const indexText = pages.slice(0, -4).join(" ").replace(/\s+/g, " ");
+    const first = pages.length - 3;
+    assert.ok(indexText.includes(`Confirmed résumé · PDF page ${first}`));
+    assert.ok(indexText.includes(`Supporting document on file · PDF pages ${first + 1}–${first + 2}`));
+    assert.ok(indexText.includes(`Supporting document on file · PDF page ${first + 3}`));
+    assert.match(indexText, /\[SUPPORT-2\] letter\.pdf/);
+    assert.match(indexText, /\[SUPPORT-3\] chart\.pdf/);
+    assert.doesNotMatch(indexText, /omitted-private|\[SUPPORT-1\]/);
+  } finally {
+    await doc.destroy();
+  }
+  const broken = { id: "letter", sourceId: "SUPPORT-2", kind: "support", filename: "letter.pdf", bytes: new Uint8Array(0) };
+  await assert.rejects(renderInterviewPack(pack, [broken]), (error) =>
+    error.fileId === "letter" && error.message.includes("letter.pdf"));
 });
 
 test("copied résumé links keep their visible geometry without executing their original actions", async () => {

@@ -53,9 +53,9 @@ function addLink(doc, page, href, x, y, length, size) {
   page.node.addAnnot(doc.context.register(annotation));
 }
 
-async function resumeDocument(bytes) {
+async function copyOriginalPages(pdf, file) {
   try {
-    const original = await PDFDocument.load(bytes, { updateMetadata: false });
+    const original = await PDFDocument.load(file.bytes, { updateMetadata: false });
     if (!original.getPageCount()) throw new Error("Empty PDF");
     const form = original.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
     if (original.catalog.has(PDFName.of("Perms")) || form?.has(PDFName.of("XFA")) ||
@@ -78,16 +78,28 @@ async function resumeDocument(bytes) {
         annotations.set(i, original.context.register(inert));
       }
     }
-    return original;
+    return await pdf.copyPages(original, original.getPageIndices());
   } catch {
-    throw new Error("The saved résumé PDF could not be included. Deselect the original PDF to download the written evidence, or download the résumé separately.");
+    const error = new Error(`“${file.filename}” could not be merged. Uncheck this file to export the other materials, or download it separately.`);
+    error.fileId = file.id;
+    throw error;
   }
 }
 
 /** Render in the browser. All text, original documents and fonts stay local. */
-export async function renderInterviewPack(pack, resumeBytes) {
-  const original = resumeBytes == null ? null : await resumeDocument(resumeBytes);
+export async function renderInterviewPack(pack, selection = []) {
   const pdf = await PDFDocument.create();
+  // Older clients pass only the original submitted résumé bytes.
+  if (selection instanceof Uint8Array || selection instanceof ArrayBuffer) {
+    selection = [{ filename: "Submitted résumé.pdf", ...pack.resumeFile,
+      kind: "resume", sourceId: "RESUME", bytes: selection }];
+  }
+  const appendices = [];
+  for await (const file of selection ?? []) {
+    const pages = await copyOriginalPages(pdf, file);
+    // Keep only the copied pages; the input bytes and parsed source can be released.
+    appendices.push({ kind: file.kind, filename: file.filename, sourceId: file.sourceId, pages });
+  }
   pdf.setTitle(`${pack.company} — ${pack.role} | ApplySpace interview prep`);
   pdf.setCreator("ApplySpace");
   const body = await pdf.embedFont(StandardFonts.Helvetica);
@@ -140,22 +152,32 @@ export async function renderInterviewPack(pack, resumeBytes) {
   await paragraph("Interview prep pack", { font: serif, size: 29, leading: 37 });
   await paragraph(`${pack.role}  ·  ${pack.company}`, { font: bold, size: 14, leading: 21 });
   await paragraph(`Application ${pack.code}`, { size: 10, leading: 16, color: secondary });
-  if (original || pack.resumeFile) {
-    await paragraph(original
-      ? `Original résumé PDF included at the end (${original.getPageCount()} ${original.getPageCount() === 1 ? "page" : "pages"}).`
-      : "Original résumé PDF omitted from this export.", { size: 10, leading: 16, color: secondary });
-  }
+  if (pack.resumeFile && !appendices.some(file => file.kind === "resume"))
+    await paragraph("Original résumé PDF omitted from this export.", { size: 10, leading: 16, color: secondary });
   await section("PROMPT", "Instructions for the AI assistant", pack.prompt);
   for (const item of pack.sections)
     await section(`[${item.id}]`, item.title, item.text, item.id === "LINK");
-  await unicode.finish();
-  if (original) {
-    try {
-      const pages = await pdf.copyPages(original, original.getPageIndices());
-      for (const copy of pages) pdf.addPage(copy);
-    } catch {
-      throw new Error("The saved résumé pages could not be copied. Deselect the original PDF to download the written evidence, or download the résumé separately.");
+  if (appendices.length) {
+    await section("FILES", "Attached PDF pages", "Use these source IDs when referring to the original documents.");
+    const rangeLabels = [];
+    for (const file of appendices) {
+      reserve(34);
+      await paragraph(`[${file.sourceId}] ${file.filename}`, { font: bold });
+      reserve(15);
+      rangeLabels.push({ page, y });
+      y -= 20;
+    }
+    let firstPage = pdf.getPageCount() + 1;
+    for (const [i, file] of appendices.entries()) {
+      const lastPage = firstPage + file.pages.length - 1;
+      const pages = firstPage === lastPage ? `PDF page ${firstPage}` : `PDF pages ${firstPage}–${lastPage}`;
+      const role = file.kind === "resume" ? "Confirmed résumé" : "Supporting document on file";
+      const label = rangeLabels[i];
+      label.page.drawText(`${role} · ${pages}`, { x: margin, y: label.y, size: 9.5, font: body, color: secondary });
+      for (const copy of file.pages) pdf.addPage(copy);
+      firstPage = lastPage + 1;
     }
   }
+  await unicode.finish();
   return pdf.save();
 }

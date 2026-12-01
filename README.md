@@ -39,10 +39,10 @@ Site sharing controls who can reach the account page. For a restricted deploymen
 
 1. Paste a public job link in Capture opportunity to import its description and available fields. Supported boards include Greenhouse, Lever, Ashby, SmartRecruiters and compatible Workday listings. Selected employer pages can supply structured job data. Review the employer, title, location and work arrangement before saving. If a listing is unavailable or unsupported, keep the source link and paste its text.
 2. For an application you already sent, record the employer, role, date and stage. You can add the missing posting and confirm the actual résumé later. A repeated source link lets you open the earlier application or record a separate submission.
-3. Attach a résumé or a supporting document to the role. Preview PDFs and compare résumé versions from across the library. Review the document text before using it as evidence in the interview brief.
+3. Upload a résumé through the résumé picker and add cover letters or work samples through the separate supporting-documents picker. Each section lists its own PDFs. Compare résumé versions and confirm the version you sent when locking the submission.
 4. After applying, lock the version you sent and your reason for choosing it. Quick Recall retrieves that snapshot. Search and filter the workspace to find a role or the next interview on desktop or mobile.
 5. Match an invitation to a role as soon as it arrives and schedule it when the time is known. Rescheduling preserves the invitation and interview round. On recording an outcome, review upcoming interviews and practice sessions. Export events as an iCalendar file.
-6. Open the interview prep pack from a matched invitation or submitted role. Copy the interview prompt and download the PDF to use with your preferred AI assistant. Review the saved posting, source link and submitted résumé, and choose whether to include the original résumé PDF or the invitation message. Only the user chooses where to send the file.
+6. Open the interview prep pack from a matched invitation or submitted role. Copy the one-sentence prompt and download the combined PDF for your preferred AI assistant. By default the pack contains the saved role details, the confirmed résumé if available, and the supporting PDFs attached to this role. Review the filenames, deselect any you want to leave out, or opt in to the invitation message before downloading. Supporting materials are labeled as on file; the confirmed résumé retains its submission history.
 
 ## Server and hosting
 

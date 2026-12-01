@@ -1539,9 +1539,18 @@ dialog header {
 .actions + .role-files {
   margin-top: 1.3rem;
 }
-.role-files > .muted {
+.role-file-group {
+  min-width: 0;
+}
+.role-file-group > .muted {
   margin: 0.35rem 0 0.85rem;
   font-size: 0.875rem;
+}
+.role-file-group > .check {
+  margin-top: 0.65rem;
+}
+.role-files[aria-busy] .pdf-drop {
+  cursor: progress;
 }
 .pdf-drop {
   position: relative;

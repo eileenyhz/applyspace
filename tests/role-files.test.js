@@ -7,6 +7,32 @@ import { openLocalStorage } from "../scripts/local-storage.mjs";
 import { createApp, details, lockSubmission } from "../server/applications.js";
 import { attachRoleFile, removeRoleFile } from "../server/role-files.js";
 import { downloadResume, deleteResume } from "../server/resumes.js";
+import { overview } from "../src/record.js";
+
+test("the résumé and supporting-document panels keep their upload controls and files separate", () => {
+  const record = {
+    id: "role-one", code: "A101", company: "Atlas", role: "PM",
+    created: "2026-01-15", stage: "draft", events: [],
+    files: [
+      { id: "first", filename: "Original-CV.pdf", bytes: 420, created: "2026-01-15" },
+      { id: "other", filename: "Writing-sample.pdf", kind: "support", bytes: 900, created: "2026-01-16" },
+    ],
+  };
+  const html = overview(record);
+  const panel = (kind) => {
+    const start = html.indexOf('data-file-kind="' + kind + '"');
+    assert.ok(start >= 0);
+    return html.slice(start, html.indexOf("</section>", start));
+  };
+  assert.match(panel("resume"), /data-role-file="resume"/);
+  assert.match(panel("resume"), /name="select-draft-file" checked/);
+  assert.match(panel("resume"), /Original-CV.pdf/);
+  assert.doesNotMatch(panel("resume"), /Writing-sample.pdf|type="file"[^>]*multiple/);
+  assert.match(panel("support"), /type="file"[^>]*multiple[^>]*data-role-file="support"/);
+  assert.match(panel("support"), /Writing-sample.pdf/);
+  assert.doesNotMatch(panel("support"), /select-draft-file|choose-resume|Original-CV.pdf/);
+  assert.doesNotMatch(overview({ ...record, draft_resume: "first" }), /name="select-draft-file"/);
+});
 
 async function setup(t) {
   const temp = realpathSync(tmpdir());

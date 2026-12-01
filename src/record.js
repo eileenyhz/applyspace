@@ -91,23 +91,38 @@ export function eventList(a) {
         : '<p class="muted">No rounds or prep sessions scheduled.</p>')
   );
 }
-function roleFiles(a) {
-  const selectFirst = !a.packet && !a.draft_resume;
-  const files = (a.files || [])
-    .map((file) => {
-      const download = "/api/resumes/" + encodeURIComponent(file.id) + "/file";
-      return `<li><div class="role-document">${icon("resumes")}<div><a href="${download}" download>${e(file.filename)}</a><small>${file.kind === "support" ? "Supporting document" : "Résumé"} · ${formatDay(file.created)} · ${Math.max(1, Math.round(file.bytes / 1024))} KB</small></div></div><div class="actions">${button("Preview", "resume", "quiet", idAttr(file.id))}${file.kind !== "support" && !a.packet && a.draft_resume !== file.id ? button("Use in draft", "choose-resume", "quiet", idAttr(file.id)) : ""}${button("Remove", "unlink-file", "quiet", idAttr(file.id))}</div></li>`;
-    })
-    .join("");
-  const hint = a.packet
-    ? "Attachments are separate from your locked submission."
-    : selectFirst
-      ? ""
-      : "Your selected draft résumé stays in place.";
-  const selection = selectFirst
-    ? '<label class="check"><input type="checkbox" name="select-draft-file" checked> Use this file as my draft résumé</label>'
+function roleFileRow(a, file) {
+  const download = "/api/resumes/" + encodeURIComponent(file.id) + "/file";
+  const current = file.id === a.packet?.resume?.id
+    ? "Submitted résumé"
+    : file.id === a.draft_resume ? "Selected résumé" : "";
+  const canSelect = file.kind !== "support" && !a.packet && a.draft_resume !== file.id;
+  return `<li><div class="role-document">${icon("resumes")}<div><a href="${download}" download>${e(file.filename)}</a><small>${current ? current + " · " : ""}${formatDay(file.created)} · ${Math.max(1, Math.round(file.bytes / 1024))} KB</small></div></div>
+    <div class="actions">${button("Preview", "resume", "quiet", idAttr(file.id))}${canSelect ? button("Use in draft", "choose-resume", "quiet", idAttr(file.id)) : ""}${button("Remove", "unlink-file", "quiet", idAttr(file.id))}</div></li>`;
+}
+
+function roleFilePanel(a, kind) {
+  const support = kind === "support";
+  const title = support ? "Supporting documents" : "Résumé";
+  const picker = support ? "Choose supporting PDFs" : "Choose résumé PDF";
+  const files = (a.files || []).filter((file) => (file.kind || "resume") === kind);
+  const selection = !support && !a.packet && !a.draft_resume
+    ? '<label class="check"><input type="checkbox" name="select-draft-file" checked> Use this résumé in my draft</label>'
     : "";
-  return `<section class="panel role-files" data-files-for="${e(a.id)}"><h2>Role files</h2>${hint ? '<p class="muted">' + hint + "</p>" : ""}<label class="field-label">Document type<select name="role-file-kind"><option value="resume">Résumé</option><option value="support">Supporting document</option></select></label>${selection}<label class="pdf-drop">${icon("upload")}<span><strong>Drop a PDF here</strong><small>Résumé or supporting document · Up to 8 MB</small></span><span class="btn">Choose file</span><input class="drop-input" type="file" accept=".pdf,application/pdf" aria-label="Attach a PDF to this role" data-role-file></label><p role="status" aria-live="polite" class="file-progress"></p>${files ? '<ul class="role-file-list">' + files + "</ul>" : ""}</section>`;
+  const hint = !support && a.packet
+    ? '<p class="muted">Uploading a new version keeps the submitted résumé on file.</p>'
+    : "";
+  return `<section class="panel role-file-group" data-file-kind="${kind}" aria-labelledby="role-files-${kind}">
+    <h2 id="role-files-${kind}">${title}</h2>${hint}
+    <label class="pdf-drop">${icon("upload")}<span><strong>${support ? "Drop supporting PDFs here" : "Drop a résumé PDF here"}</strong><small>${support ? "Cover letters, portfolios or other PDFs · 8 MB each" : "One résumé version · Up to 8 MB"}</small></span>
+    <span class="btn">${picker}</span><input id="role-upload-${kind}" class="drop-input" type="file" accept=".pdf,application/pdf" ${support ? "multiple " : ""}aria-label="${picker}" data-role-file="${kind}"></label>
+    ${selection}<p role="status" aria-live="polite" class="file-progress"></p>
+    ${files.length ? '<ul class="role-file-list">' + files.map((file) => roleFileRow(a, file)).join("") + "</ul>" : ""}
+    </section>`;
+}
+
+function roleFiles(a) {
+  return `<div class="stack role-files" data-files-for="${e(a.id)}">${roleFilePanel(a, "resume")}${roleFilePanel(a, "support")}</div>`;
 }
 
 export function overview(a) {

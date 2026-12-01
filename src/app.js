@@ -380,55 +380,67 @@ function uploadModal() {
 }
 async function attachRoleFile(zone, files) {
   const section = zone.closest("[data-files-for]");
+  const group = zone.closest("[data-file-kind]");
+  const kind = group.dataset.fileKind;
   const app = active;
-  if (
-    !app ||
-    section.dataset.filesFor !== app.id ||
-    route().id !== app.id ||
-    section.hasAttribute("aria-busy")
-  )
+  if (!files.length || !app || section.dataset.filesFor !== app.id || route().id !== app.id)
     return;
-  section.querySelector(".inline-error")?.remove();
-  const input = zone.querySelector("[data-role-file]");
-  const status = section.querySelector(".file-progress");
-  const file = files[0];
-  if (!file) return;
+  if (section.hasAttribute("aria-busy")) {
+    notify("An upload is in progress. Try again when it finishes.");
+    return;
+  }
+  group.querySelector(".inline-error")?.remove();
+  const status = group.querySelector(".file-progress");
+  const inputs = section.querySelectorAll("[data-role-file]");
+  const selectDraft = kind === "resume" && !app.packet && !app.draft_resume &&
+    group.querySelector('[name="select-draft-file"]')?.checked;
+  let attached = 0;
+  let failure;
   section.setAttribute("aria-busy", "true");
-  input.disabled = true;
+  for (const input of inputs) input.disabled = true;
   try {
-    if (files.length !== 1)
-      throw new HttpError(400, "Choose one PDF at a time.");
-    if (!file.size || file.size > 8 * 1024 * 1024)
-      throw new HttpError(400, "Choose a nonempty PDF up to 8 MB.");
-    const body = new FormData();
-    body.set("file", file);
-    const kind = section.querySelector('[name="role-file-kind"]').value;
-    body.set("kind", kind);
-    if (
-      kind === "resume" &&
-      !app.packet &&
-      !app.draft_resume &&
-      section.querySelector('[name="select-draft-file"]')?.checked
-    ) {
-      body.set("selectDraft", "1");
-      body.set("revision", String(app.revision));
-    }
-    status.textContent = "Attaching " + file.name + "…";
-    await api("applications/" + encodeURIComponent(app.id) + "/files", {
-      method: "POST",
-      data: body,
-    });
-    if (route().id === app.id) {
-      await render();
-      notify(file.name + " attached");
+    if (kind === "resume" && files.length !== 1)
+      throw new HttpError(400, "Choose one résumé PDF at a time.");
+    for (const file of files) {
+      if (!file.size || file.size > 8 * 1024 * 1024)
+        throw new HttpError(400, file.name + " must be a nonempty PDF up to 8 MB.");
+      const body = new FormData();
+      body.set("file", file);
+      body.set("kind", kind);
+      if (selectDraft) {
+        body.set("selectDraft", "1");
+        body.set("revision", String(app.revision));
+      }
+      status.textContent = `Attaching ${file.name} (${attached + 1}/${files.length}).`;
+      await api("applications/" + encodeURIComponent(app.id) + "/files", {
+        method: "POST",
+        data: body,
+      });
+      attached++;
     }
   } catch (error) {
-    if (section.isConnected) showError(error, section);
+    failure = error;
   } finally {
     section.removeAttribute("aria-busy");
     status.textContent = "";
-    input.disabled = false;
-    input.value = "";
+    for (const input of inputs) {
+      input.disabled = false;
+      input.value = "";
+    }
+  }
+  if (!section.isConnected || route().id !== app.id) return;
+  if (attached) {
+    await render({ focusControl: "role-upload-" + kind });
+    notify(attached === 1 ? files[0].name + " attached" : attached + " documents attached");
+  }
+  if (failure && route().id === app.id) {
+    const host = root.querySelector('[data-file-kind="' + kind + '"]');
+    if (kind === "support" && files.length > 1) {
+      const reason = failure instanceof HttpError ? failure.message : "Check the connection and try again.";
+      failure = new HttpError(failure.status || 500,
+        `${attached} of ${files.length} attached. Upload stopped at ${files[attached].name}. ${reason}`);
+    }
+    showError(failure, host);
   }
 }
 function stageModal() {
@@ -1209,27 +1221,6 @@ document.addEventListener("change", (ev) => {
     render({ focusControl: el.id });
     return;
   }
-  if (el.name === "role-file-kind") {
-    const select = el
-      .closest("[data-files-for]")
-      .querySelector('[name="select-draft-file"]');
-    if (select) {
-      select.disabled = el.value === "support";
-      if (el.value === "support") select.checked = false;
-      el.dataset.chosen = "1";
-    }
-  }
-  if (el.name === "select-draft-file" && !el.checked) {
-    const kind = el
-      .closest("[data-files-for]")
-      .querySelector('[name="role-file-kind"]');
-    if (!kind.dataset.chosen) kind.value = "support";
-  }
-  if (el.name === "select-draft-file" && el.checked) {
-    el
-      .closest("[data-files-for]")
-      .querySelector('[name="role-file-kind"]').value = "resume";
-  }
   if (el.name === "eventPolicy")
     document.querySelector("#event-policy-details").hidden =
       el.value !== "custom";
@@ -1290,7 +1281,7 @@ document.addEventListener("drop", async (ev) => {
   const folder = ev.target.closest("#drop-resume");
   const zone =
     ev.target.closest(".pdf-drop") ||
-    folder?.parentElement.querySelector(".pdf-drop");
+    folder?.parentElement.querySelector('[data-file-kind="resume"] .pdf-drop');
   if (zone && ev.dataTransfer.files.length) {
     ev.preventDefault();
     zone.classList.remove("drag-over");
