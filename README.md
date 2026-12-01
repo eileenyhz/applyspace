@@ -23,8 +23,8 @@ The local server binds to loopback. It stores account verifiers, hashed sessions
 
 ## Use the workspace
 
-1. Capture the original job posting. Review the company, role and work arrangement against the saved text.
-2. Upload a PDF, enter résumé text, or supply both. Give each version its own name. Compare versions and choose one for the role.
+1. Paste a public job link in Capture opportunity to import its description and available fields. Supported boards include Greenhouse, Lever, Ashby, SmartRecruiters and compatible Workday listings. Selected employer pages can supply structured job data. Review the employer, title, location and work arrangement before saving. If a listing is unavailable or unsupported, keep the source link and paste its text.
+2. Drop a résumé PDF into the role or use the file picker. The role keeps a copy in its file list and the résumé library makes the version available for reuse. You can also save résumé text and compare versions.
 3. After applying with the employer, confirm the submitted date and lock the packet. Quick Recall opens its original documents and note. Later edits stay in the working draft.
 4. Use the stage filters, company or role search, sort options and pagination to manage your applications. Record multiple interview rounds, an awaiting-decision stage and the final outcome.
 5. Paste an invitation into the interview inbox and match it to a submitted role. Schedule preparation, verify a source excerpt and edit the talking points. Export events as an iCalendar file to import into a calendar app.
@@ -41,6 +41,7 @@ The browser calls same-origin JSON and file endpoints. The hosted Worker uses th
 | `scripts/` | Build, local account handling and SQLite/file adapters |
 | `tests/` | Integration tests against a real temporary SQLite database |
 | `docs/api.md` | API and integration contract |
+| `docs/design-foundations.md` | Coverage of the Final, FP1 and Continuity designs, including features still open |
 | `docs/user-test-plan.md` | Three-participant testing guide |
 
 The production deployment uses the existing Sites project and its sharing settings. Its environment binds `DB` and `BUCKET`. The build emits `dist/server/index.js`. Sites applies the packaged migrations before serving the Worker. The local account routes are excluded from the hosted build. Only deploy the hosted entry point behind the Sites gateway that verifies identity headers.

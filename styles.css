@@ -1240,6 +1240,87 @@ dialog header {
 .mobile-account {
   display: none;
 }
+.import-panel {
+  border-top: 3px solid var(--action);
+}
+.role-files {
+  min-width: 0;
+}
+.actions + .role-files {
+  margin-top: 1.3rem;
+}
+.role-files > .muted {
+  margin: 0.35rem 0 0.85rem;
+  font-size: 0.875rem;
+}
+.pdf-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  padding: 0.95rem;
+  border: 1px dashed #6893a4;
+  border-radius: 8px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.pdf-drop > span:first-of-type {
+  flex: 1 1 10rem;
+}
+.pdf-drop > .ico {
+  color: var(--focus);
+}
+.pdf-drop:hover,
+.pdf-drop:focus-within,
+.pdf-drop.drag-over {
+  border-color: var(--focus);
+  background: var(--selected);
+}
+.pdf-drop:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.drop-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.file-progress:not(:empty) {
+  margin-top: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.role-file-list {
+  list-style: none;
+  padding: 0;
+  margin-top: 0.75rem;
+}
+.role-file-list li,
+.role-document {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.role-file-list li {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+.role-document a,
+.original .file-name {
+  overflow-wrap: anywhere;
+}
+.role-document a {
+  color: var(--focus);
+  text-decoration: underline;
+}
+.original .field-label {
+  margin-top: 1rem;
+}
 @media (max-width: 760px) {
   .mobile-account {
     display: inline;

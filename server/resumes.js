@@ -51,7 +51,7 @@ export async function oneResume(ctx, id) {
   if (!v) missing();
   return json(v);
 }
-export async function uploadResume(ctx, req) {
+export async function readResumeForm(req) {
   const ct = req.headers.get("content-type") || "";
   if (!ct.startsWith("multipart/form-data;"))
     reject(415, "Use the résumé upload form.");
@@ -64,30 +64,35 @@ export async function uploadResume(ctx, req) {
   } catch {
     reject(400, "The upload could not be read.");
   }
+  return form;
+}
+export async function readResumePdf(file) {
+  if (!file || typeof file.arrayBuffer !== "function" || !file.size)
+    return null;
+  if (file.size > LIMIT) reject(413, "Choose a PDF of 8 MB or less.");
+  const buffer = new Uint8Array(await file.arrayBuffer());
+  if (new TextDecoder().decode(buffer.subarray(0, 5)) !== "%PDF-")
+    reject(400, "The file must be a PDF.");
+  const filename =
+    String(file.name || "resume.pdf")
+      .split(/[\\/]/)
+      .at(-1)
+      .replace(/[\x00-\x1f\x7f]/g, "")
+      .slice(0, 160) || "resume.pdf";
+  return { buffer, filename };
+}
+export async function uploadResume(ctx, req) {
+  const form = await readResumeForm(req);
   const label = field(form.get("label"), "a version name", 120, true);
   const content = field(form.get("content"), "résumé text", 24000);
-  const file = form.get("file");
-  const hasFile =
-    file && typeof file.arrayBuffer === "function" && file.size > 0;
-  if (!hasFile && !content)
-    reject(400, "Attach a PDF or enter the résumé text.");
-  const id = newId(),
-    key = hasFile ? "resumes/" + newId() : "";
-  let bytes = 0,
-    filename = "";
-  if (hasFile) {
-    if (file.size > LIMIT) reject(413, "Choose a PDF smaller than 8 MB.");
-    const buffer = new Uint8Array(await file.arrayBuffer());
-    if (new TextDecoder().decode(buffer.subarray(0, 5)) !== "%PDF-")
-      reject(400, "The file must be a PDF.");
-    bytes = buffer.byteLength;
-    filename =
-      String(file.name || "resume.pdf")
-        .split(/[\\/]/)
-        .at(-1)
-        .replace(/[\x00-\x1f\x7f]/g, "")
-        .slice(0, 160) || "resume.pdf";
-    await ctx.bucket.put(key, buffer, {
+  const pdf = await readResumePdf(form.get("file"));
+  if (!pdf && !content) reject(400, "Attach a PDF or enter the résumé text.");
+  const id = newId();
+  const key = pdf ? "resumes/" + newId() : "";
+  const bytes = pdf?.buffer.byteLength ?? 0;
+  const filename = pdf?.filename ?? "";
+  if (pdf) {
+    await ctx.bucket.put(key, pdf.buffer, {
       httpMetadata: { contentType: "application/pdf" },
     });
   }
@@ -150,11 +155,14 @@ export async function deleteResume(ctx, id) {
   const result = await run(
     ctx,
     `DELETE FROM resume_versions WHERE owner=? AND id=? AND NOT EXISTS (
-    SELECT 1 FROM applications WHERE owner=? AND (draft_resume=? OR json_extract(packet,'$.resume.id')=?))`,
+    SELECT 1 FROM applications WHERE owner=? AND (draft_resume=? OR json_extract(packet,'$.resume.id')=?))
+    AND NOT EXISTS (SELECT 1 FROM application_files WHERE owner=? AND resume_id=?)`,
     ctx.owner,
     id,
     ctx.owner,
     id,
+    id,
+    ctx.owner,
     id,
   );
   if (!result.meta.changes)

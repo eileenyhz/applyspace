@@ -10,6 +10,15 @@
     "build": "node scripts/build.mjs",
     "db:generate": "drizzle-kit generate --config drizzle.config.mjs"
   },
-  "engines": {"node": ">=22.16.0"},
-  "devDependencies": {"drizzle-kit":"0.31.10","drizzle-orm":"0.45.2","esbuild":"0.28.0"}
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.10",
+    "drizzle-orm": "0.45.2",
+    "esbuild": "0.28.0"
+  },
+  "dependencies": {
+    "htmlparser2": "10.0.0"
+  }
 }

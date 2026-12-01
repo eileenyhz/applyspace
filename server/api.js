@@ -27,6 +27,8 @@ import {
 import { addEvent, changeEvent, listEvents } from "./events.js";
 import { addPoint, editPoint, generate } from "./briefs.js";
 import { listInvites, addInvite, removeInvite, calendarFile } from "./inbox.js";
+import { importJob } from "./job-import.js";
+import { attachRoleFile, removeRoleFile } from "./role-files.js";
 
 const hostedAuth = {
   signIn: "/signin-with-chatgpt?return_to=%2F",
@@ -59,6 +61,8 @@ export async function handleApi(req, env, actor, auth = hostedAuth) {
       key: env.OPENAI_API_KEY,
       aiModel: env.OPENAI_MODEL,
     };
+    if (resource === "import-job" && path.length === 1 && method === "POST")
+      return json(await importJob(await readJson(req)));
     if (resource === "calendar.ics" && path.length === 1 && method === "GET")
       return await calendarFile(ctx, url.searchParams);
     if (resource === "invitations") {
@@ -69,9 +73,16 @@ export async function handleApi(req, env, actor, auth = hostedAuth) {
         return await removeInvite(ctx, id);
     }
     if (resource === "applications") {
+      if (id && op === "files") {
+        if (path.length === 3 && method === "POST")
+          return await attachRoleFile(ctx, id, req);
+        if (path.length === 4 && method === "DELETE")
+          return await removeRoleFile(ctx, id, path[3]);
+      }
       if (path.length === 1) {
         if (method === "GET") return await listApps(ctx, url.searchParams);
-        if (method === "POST") return await createApp(ctx, await readJson(req));
+        if (method === "POST")
+          return await createApp(ctx, await readJson(req, 320000));
       } else if (path.length === 2 && id) {
         if (method === "GET") return await details(ctx, id);
         if (method === "DELETE")

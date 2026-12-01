@@ -1,0 +1,1 @@
+ALTER TABLE `applications` ADD `original_posting` text;

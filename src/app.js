@@ -255,6 +255,56 @@ function uploadModal() {
     `<form class="form" data-form="upload"><label>Version name<input name="label" required maxlength="120" placeholder="e.g. Product résumé · v2"></label><label>PDF file <span class="muted">Up to 8 MB</span><input type="file" name="file" accept=".pdf,application/pdf"></label><label>Résumé text<textarea name="content" maxlength="24000" rows="6" placeholder="Paste your résumé or its key project descriptions"></textarea></label><p class="muted">Save a PDF, text, or both. Text lets you compare versions and cite project details.</p>${submit("Save version")}</form>`,
   );
 }
+async function attachRoleFile(zone, files) {
+  const section = zone.closest("[data-files-for]");
+  const app = active;
+  if (
+    !app ||
+    section.dataset.filesFor !== app.id ||
+    route().id !== app.id ||
+    section.hasAttribute("aria-busy")
+  )
+    return;
+  section.querySelector(".inline-error")?.remove();
+  const input = zone.querySelector("[data-role-file]");
+  const status = section.querySelector(".file-progress");
+  const file = files[0];
+  if (!file) return;
+  section.setAttribute("aria-busy", "true");
+  input.disabled = true;
+  try {
+    if (files.length !== 1)
+      throw new HttpError(400, "Choose one PDF at a time.");
+    if (!file.size || file.size > 8 * 1024 * 1024)
+      throw new HttpError(400, "Choose a nonempty PDF up to 8 MB.");
+    const body = new FormData();
+    body.set("file", file);
+    if (
+      !app.packet &&
+      !app.draft_resume &&
+      section.querySelector('[name="select-draft-file"]')?.checked
+    ) {
+      body.set("selectDraft", "1");
+      body.set("revision", String(app.revision));
+    }
+    status.textContent = "Attaching " + file.name + "…";
+    await api("applications/" + encodeURIComponent(app.id) + "/files", {
+      method: "POST",
+      data: body,
+    });
+    if (route().id === app.id) {
+      await render();
+      notify(file.name + " attached");
+    }
+  } catch (error) {
+    if (section.isConnected) showError(error, section);
+  } finally {
+    section.removeAttribute("aria-busy");
+    status.textContent = "";
+    input.disabled = false;
+    input.value = "";
+  }
+}
 function stageModal() {
   openModal(
     "Update hiring stage",
@@ -264,7 +314,9 @@ function stageModal() {
 function pointModal(p) {
   const sources = {
     personal: "Personal observation",
-    posting: "Saved posting",
+    posting: active.packet.originalPosting
+      ? "Reviewed posting"
+      : "Saved posting",
     ...(active.packet.resume.content ? { resume: "Submitted résumé" } : {}),
     ...(active.packet.note ? { note: "Original note" } : {}),
   };
@@ -367,6 +419,36 @@ async function act(target) {
     case "upload":
       uploadModal();
       return;
+    case "unlink-file": {
+      const file = active.files.find((item) => item.id === id);
+      if (!file) return;
+      openModal(
+        "Remove role attachment?",
+        "<p>" +
+          e(file.filename) +
+          ' will remain in your résumé library.</p><div class="actions">' +
+          button(
+            "Remove attachment",
+            "unlink-confirm",
+            "danger",
+            'data-id="' + e(id) + '"',
+          ) +
+          button("Keep attachment", "close") +
+          "</div>",
+      );
+      return;
+    }
+    case "unlink-confirm":
+      await api(
+        "applications/" +
+          encodeURIComponent(active.id) +
+          "/files/" +
+          encodeURIComponent(id),
+        { method: "DELETE" },
+      );
+      modal.close();
+      await render();
+      return;
     case "resume": {
       const v = versions.find((x) => x.id === id);
       if (v)
@@ -405,9 +487,11 @@ async function act(target) {
     case "posting": {
       const p = active.packet || active;
       const url = safeURL(p.source);
+      const original = p.originalPosting || p.original_posting;
+      const edited = original && original !== p.posting;
       openModal(
         "Saved job posting",
-        `<span class="eyebrow">#${e(active.code)} · ${formatDay(p.captured || active.created)}</span><h3>${e(p.company)} · ${e(p.role)}</h3><p class="source-text">${e(p.posting)}</p><hr><p>${e(p.workMode || active.work_mode)} · ${e(p.location || "Location unspecified")}</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original source</a>' : '<p class="muted">' + e(p.source) + "</p>"}`,
+        `<span class="eyebrow">#${e(active.code)} · ${formatDay(p.captured || active.created)}</span><h3>${e(p.company)} · ${e(p.role)}</h3>${edited ? "<h3>Reviewed posting</h3>" : ""}<p class="source-text">${e(p.posting)}</p>${edited ? '<details><summary>Original imported posting</summary><p class="source-text">' + e(original) + "</p></details>" : ""}<hr><p>${e(p.workMode || active.work_mode)} · ${e(p.location || "Location unspecified")}</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original source</a>' : '<p class="muted">' + e(p.source) + "</p>"}`,
       );
       return;
     }
@@ -483,7 +567,7 @@ async function act(target) {
       const p = pointBy(id);
       openModal(
         "Source excerpt",
-        `<span class="eyebrow">#${e(active.code)} · ${e(p.source)}</span><p class="quote">${e(p.quote)}</p><div class="actions">${p.source === "resume" ? button("Open submitted résumé", "submitted-resume") : p.source === "posting" ? button("Read original posting", "posting") : ""}</div>`,
+        `<span class="eyebrow">#${e(active.code)} · ${e(p.source === "posting" && active.packet.originalPosting ? "Reviewed posting" : p.source)}</span><p class="quote">${e(p.quote)}</p><div class="actions">${p.source === "resume" ? button("Open submitted résumé", "submitted-resume") : p.source === "posting" ? button(active.packet.originalPosting ? "Read reviewed posting" : "Read saved posting", "posting") : ""}</div>`,
       );
       return;
     }
@@ -516,8 +600,34 @@ async function submitted(form) {
   const fd = new FormData(form),
     data = Object.fromEntries(fd);
   switch (form.dataset.form) {
+    case "import-job": {
+      const progress = form.querySelector('[role="status"]');
+      const raw = data.url.trim();
+      const url = /^[a-z][a-z\d+.\x2d]*:/i.test(raw) ? raw : "https://" + raw;
+      progress.textContent = "Reading posting…";
+      try {
+        const imported = await api("import-job", {
+          method: "POST",
+          data: { url },
+        });
+        if (!form.isConnected || route().view !== "capture") return;
+        captureDraft = extractCapture({
+          ...imported,
+          originalPosting: imported.posting,
+        });
+        go("capture-review");
+      } catch (error) {
+        const manual = document.querySelector('form[data-form="capture"]');
+        if (form.isConnected && manual && !manual.elements.source.value)
+          manual.elements.source.value = url;
+        throw error;
+      } finally {
+        progress.textContent = "";
+      }
+      return;
+    }
     case "capture":
-      captureDraft = extractCapture(data);
+      captureDraft = extractCapture({ ...captureDraft, ...data });
       go("capture-review");
       return;
     case "capture-confirm": {
@@ -530,10 +640,16 @@ async function submitted(form) {
       return;
     }
     case "upload": {
+      const origin = route();
       const v = await api("resumes", { method: "POST", data: fd });
       Object.assign(versionFilter, { q: "", page: 1 });
       modal.close();
-      if (route().view === "materials")
+      if (
+        origin.view === "materials" &&
+        origin.id === route().id &&
+        route().view === "materials" &&
+        active.id === origin.id
+      )
         await saveDraft(v.id, active.draft_note);
       notify("Résumé version saved");
       await render();
@@ -664,6 +780,9 @@ document.addEventListener("submit", async (ev) => {
   }
 });
 document.addEventListener("input", (ev) => {
+  const field = ev.target;
+  if (captureDraft && field.form?.dataset.form === "capture-confirm")
+    captureDraft[field.name] = field.value;
   if (ev.target.id === "workspace-search") {
     const f = filters[route().view];
     if (!f) return;
@@ -686,6 +805,10 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("change", (ev) => {
   const el = ev.target,
     { view } = route();
+  if (el.matches("[data-role-file]")) {
+    attachRoleFile(el.closest(".pdf-drop"), Array.from(el.files));
+    return;
+  }
   if (el.id === "sort" || el.id === "due") {
     const f = filters[view];
     if (el.id === "sort") f.sort = el.value;
@@ -723,10 +846,32 @@ document.addEventListener("dragstart", (ev) => {
   if (el) ev.dataTransfer.setData("text/plain", el.dataset.dragVersion);
 });
 document.addEventListener("dragover", (ev) => {
+  const zone = ev.target.closest(".pdf-drop");
+  if (zone && ev.dataTransfer.types.includes("Files")) {
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "copy";
+    zone.classList.add("drag-over");
+    return;
+  }
   if (ev.target.closest("#drop-resume")) ev.preventDefault();
 });
+document.addEventListener("dragleave", (ev) => {
+  const zone = ev.target.closest(".pdf-drop");
+  if (zone && !zone.contains(ev.relatedTarget))
+    zone.classList.remove("drag-over");
+});
 document.addEventListener("drop", async (ev) => {
-  if (!ev.target.closest("#drop-resume")) return;
+  const folder = ev.target.closest("#drop-resume");
+  const zone =
+    ev.target.closest(".pdf-drop") ||
+    folder?.parentElement.querySelector(".pdf-drop");
+  if (zone && ev.dataTransfer.files.length) {
+    ev.preventDefault();
+    zone.classList.remove("drag-over");
+    await attachRoleFile(zone, Array.from(ev.dataTransfer.files));
+    return;
+  }
+  if (!folder) return;
   ev.preventDefault();
   const id = ev.dataTransfer.getData("text/plain");
   if (versions.some((v) => v.id === id)) {

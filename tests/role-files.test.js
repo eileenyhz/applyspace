@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { openLocalStorage } from "../scripts/local-storage.mjs";
+import { createApp, details, lockSubmission } from "../server/applications.js";
+import { attachRoleFile, removeRoleFile } from "../server/role-files.js";
+import { downloadResume, deleteResume } from "../server/resumes.js";
+
+async function setup(t) {
+  const temp = realpathSync(tmpdir());
+  const dir = mkdtempSync(join(temp, "applyspace-files-"));
+  const storage = openLocalStorage(dir);
+  t.after(() => {
+    storage.close();
+    if (dirname(realpathSync(dir)) === temp)
+      rmSync(dir, { recursive: true, force: true });
+  });
+  const ctx = { owner: "a", db: storage.DB, bucket: storage.BUCKET };
+  const app = await (
+    await createApp(ctx, {
+      company: "Atlas",
+      role: "PM",
+      posting: "Test editors",
+    })
+  ).json();
+  return { ctx, app, dir };
+}
+
+function upload(text, rev, name = "Accessibility.pdf") {
+  const data = new FormData();
+  data.set("file", new Blob([text], { type: "application/pdf" }), name);
+  if (rev !== undefined) {
+    data.set("selectDraft", "1");
+    data.set("revision", String(rev));
+  }
+  return new Request("https://office.example", { method: "POST", body: data });
+}
+
+test("concurrent file drops and a lost-response retry select one durable version", async (t) => {
+  const { ctx, app, dir } = await setup(t);
+  const bytes = "%PDF-1.6\noriginal bytes";
+  const responses = await Promise.all(
+    Array.from({ length: 2 }, () =>
+      attachRoleFile(ctx, app.id, upload(bytes, app.revision)),
+    ),
+  );
+  const [one, two] = await Promise.all(responses.map((r) => r.json()));
+  assert.equal(one.id, two.id);
+  assert.equal(one.label, "Accessibility");
+  const saved = await (await details(ctx, app.id)).json();
+  assert.deepEqual(saved.files, [one]);
+  assert.equal(saved.draft_resume, one.id);
+  assert.equal(saved.revision, app.revision + 1);
+  assert.equal(await (await downloadResume(ctx, one.id)).text(), bytes);
+  const retry = await attachRoleFile(
+    ctx,
+    app.id,
+    upload(bytes, app.revision, "renamed.pdf"),
+  );
+  assert.equal((await retry.json()).id, one.id);
+  await assert.rejects(
+    attachRoleFile(ctx, app.id, upload("%PDF-1.6\nother", app.revision)),
+    { status: 409 },
+  );
+  await assert.rejects(attachRoleFile(ctx, app.id, upload("fake pdf")), {
+    status: 400,
+  });
+  assert.equal(readdirSync(join(dir, "files")).length, 1);
+});
+
+test("role-specific supplemental files preserve the locked packet, owner and library", async (t) => {
+  const { ctx, app } = await setup(t);
+  await attachRoleFile(ctx, app.id, upload("%PDF-1.5\noriginal", app.revision));
+  const draft = await (await details(ctx, app.id)).json();
+  const locked = await (
+    await lockSubmission(ctx, app.id, {
+      revision: draft.revision,
+      confirm: true,
+    })
+  ).json();
+  const additional = await (
+    await attachRoleFile(ctx, app.id, upload("%PDF-1.5\nlater"))
+  ).json();
+  const after = await (await details(ctx, app.id)).json();
+  assert.equal(after.files.length, 2);
+  assert.deepEqual(after.packet, locked.packet);
+  assert.equal(after.draft_resume, locked.draft_resume);
+  const stranger = { ...ctx, owner: "b" };
+  await assert.rejects(
+    attachRoleFile(stranger, app.id, upload("%PDF-1.5\ntest")),
+    { status: 404 },
+  );
+  await assert.rejects(downloadResume(stranger, additional.id), {
+    status: 404,
+  });
+  await assert.rejects(removeRoleFile(stranger, app.id, additional.id), {
+    status: 404,
+  });
+  await assert.rejects(deleteResume(ctx, additional.id), { status: 409 });
+  await assert.rejects(
+    attachRoleFile(ctx, app.id, upload("%PDF-1.5\nlate", after.revision)),
+    { status: 409 },
+  );
+  await removeRoleFile(ctx, app.id, additional.id);
+  assert.equal((await (await details(ctx, app.id)).json()).files.length, 1);
+  assert.equal((await downloadResume(ctx, additional.id)).status, 200);
+  assert.equal((await deleteResume(ctx, additional.id)).status, 200);
+});
+
+test("failed database batches reclaim private bytes while lost commit responses preserve them", async (t) => {
+  const { ctx, app, dir } = await setup(t);
+  const bytes = "%PDF-1.5\noriginal";
+  const fails = (commit) => ({
+    ...ctx,
+    db: {
+      ...ctx.db,
+      batch: async (statements) => {
+        if (commit) await ctx.db.batch(statements);
+        throw new Error("Lost response");
+      },
+    },
+  });
+  await assert.rejects(
+    attachRoleFile(fails(false), app.id, upload(bytes)),
+    /Lost response/,
+  );
+  assert.equal(readdirSync(join(dir, "files")).length, 0);
+  await assert.rejects(
+    attachRoleFile(fails(true), app.id, upload(bytes)),
+    /Lost response/,
+  );
+  const response = await attachRoleFile(ctx, app.id, upload(bytes));
+  assert.equal(response.status, 200);
+  assert.equal(readdirSync(join(dir, "files")).length, 1);
+  assert.equal(
+    await (await downloadResume(ctx, (await response.json()).id)).text(),
+    bytes,
+  );
+});

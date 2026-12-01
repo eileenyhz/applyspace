@@ -39,6 +39,7 @@ export const applications = sqliteTable(
     workMode: text("work_mode").notNull(),
     source: text("source").notNull(),
     posting: text("posting").notNull(),
+    originalPosting: text("original_posting"),
     stage: text("stage").notNull(),
     outcome: text("outcome").notNull(),
     draftResume: text("draft_resume"),
@@ -66,6 +67,27 @@ const applicationRef = (t) =>
     columns: [t.owner, t.application],
     foreignColumns: [applications.owner, applications.id],
   }).onDelete("cascade");
+
+export const applicationFiles = sqliteTable(
+  "application_files",
+  {
+    owner: owner(),
+    application: text("application_id").notNull(),
+    resume: text("resume_id").notNull(),
+    digest: text("digest").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.owner, t.application, t.resume] }),
+    uniqueIndex("application_file_content").on(t.owner, t.application, t.digest),
+    index("application_file_resume").on(t.owner, t.resume),
+    applicationRef(t),
+    foreignKey({
+      columns: [t.owner, t.resume],
+      foreignColumns: [resumes.owner, resumes.id],
+    }),
+  ],
+);
+
 export const events = sqliteTable(
   "events",
   {

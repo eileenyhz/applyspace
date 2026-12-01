@@ -15,6 +15,7 @@ import {
   positiveRevision,
   requireChange,
 } from "./common.js";
+import { listRoleFiles } from "./role-files.js";
 
 export const MODES = ["Unspecified", "Hybrid", "Remote", "On-site"];
 export const STAGES = [
@@ -29,7 +30,12 @@ export async function createApp(ctx, data) {
   const company = field(data.company, "company", 100, true);
   const role = field(data.role, "role", 150, true);
   field(data.posting, "the saved posting", 24000, true);
-  const original = data.posting;
+  const posting = data.posting;
+  let originalPosting = null;
+  if (data.originalPosting != null && data.originalPosting !== posting) {
+    field(data.originalPosting, "the imported posting", 24000, true);
+    originalPosting = data.originalPosting;
+  }
   const mode = choice(
     data.workMode ?? "Unspecified",
     MODES,
@@ -53,9 +59,9 @@ export async function createApp(ctx, data) {
   const code = prefix + "-" + id.slice(0, 8).toUpperCase();
   await run(
     ctx,
-    `INSERT INTO applications (owner,id,code,company,role,location,work_mode,source,posting,
+    `INSERT INTO applications (owner,id,code,company,role,location,work_mode,source,posting,original_posting,
     stage,outcome,draft_resume,draft_note,packet,submitted,created,updated,revision)
-    VALUES(?,?,?,?,?,?,?,?,?,'draft','',NULL,'',NULL,NULL,?,?,1) ON CONFLICT(owner,id) DO NOTHING`,
+    VALUES(?,?,?,?,?,?,?,?,?,?,'draft','',NULL,'',NULL,NULL,?,?,1) ON CONFLICT(owner,id) DO NOTHING`,
     ctx.owner,
     id,
     code,
@@ -64,7 +70,8 @@ export async function createApp(ctx, data) {
     field(data.location, "location", 180),
     mode,
     field(data.source, "source", 1200),
-    original,
+    posting,
+    originalPosting,
     now,
     now,
   );
@@ -146,7 +153,7 @@ export async function listApps(ctx, p) {
   });
 }
 export async function details(ctx, id) {
-  const [app, events, points] = await Promise.all([
+  const [app, events, points, files] = await Promise.all([
     getApp(ctx, id),
     rows(
       ctx,
@@ -160,8 +167,9 @@ export async function details(ctx, id) {
       ctx.owner,
       id,
     ),
+    listRoleFiles(ctx, id),
   ]);
-  return json({ ...app, events, points });
+  return json({ ...app, events, points, files });
 }
 export async function saveDraft(ctx, id, data) {
   const app = await getApp(ctx, id);
@@ -217,6 +225,9 @@ export async function lockSubmission(ctx, id, data) {
     resume,
     note: app.draft_note,
     posting: app.posting,
+    ...(app.original_posting != null
+      ? { originalPosting: app.original_posting }
+      : {}),
     source: app.source,
     workMode: app.work_mode,
     location: app.location,

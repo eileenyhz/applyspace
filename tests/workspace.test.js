@@ -179,6 +179,42 @@ test("same capture retried on two requests yields exactly one application", asyn
   assert.equal(responses[0].data.id, responses[1].data.id);
   assert.equal((await s.call("applications")).data.total, 1);
 });
+test("reviewed and originally imported posting survive capture, submission and reopen", async (t) => {
+  const s = setup(t);
+  const originalPosting = "Original wording\n" + "职".repeat(23000);
+  const posting = "Reviewed wording\n" + "位".repeat(23000);
+  const input = {
+    company: "Atlas",
+    role: "Designer",
+    originalPosting,
+    posting,
+  };
+  const captured = await s.call("applications", "POST", input);
+  assert.equal(captured.status, 201);
+  assert.equal(captured.data.original_posting, originalPosting);
+  const path = "applications/" + captured.data.id;
+  const v = await s.version();
+  const draft = await s.call(path + "/draft", "POST", {
+    resumeId: v.id,
+    revision: captured.data.revision,
+  });
+  const locked = await s.call(path + "/lock", "POST", {
+    confirm: true,
+    revision: draft.data.revision,
+  });
+  assert.equal(locked.status, 200);
+  s.restart();
+  const { data } = await s.call(path);
+  assert.equal(data.original_posting, originalPosting);
+  assert.equal(data.packet.posting, posting);
+  assert.equal(data.packet.originalPosting, originalPosting);
+  const unchanged = await s.call("applications", "POST", {
+    ...input,
+    originalPosting: posting,
+  });
+  assert.equal(unchanged.data.original_posting, null);
+  assert.equal((await s.record()).original_posting, null);
+});
 test("a locked packet survives working edits, stale requests and a full database reopen", async (t) => {
   const s = setup(t),
     a = await s.locked(),

@@ -75,10 +75,10 @@ export async function limitedBytes(req, limit) {
   }
   return out;
 }
-export async function readJson(req) {
+export async function readJson(req, limit = 120000) {
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     reject(415, "Use a JSON request.");
-  const bytes = await limitedBytes(req, 120000);
+  const bytes = await limitedBytes(req, limit);
   let data;
   try {
     data = JSON.parse(new TextDecoder().decode(bytes));
