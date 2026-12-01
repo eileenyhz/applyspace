@@ -1,0 +1,21 @@
+# Three-participant usability test
+
+Recruit three students who are currently applying to internships or new-grad roles. Give each tester their own access to the site or run a moderated session with a new local account. Each account begins with an empty workspace. Use fictional posting text and a synthetic résumé supplied by the moderator. Ask for permission before recording.
+
+| Task | Participant prompt | Moderator records |
+| --- | --- | --- |
+| Capture and correct | Save a PM role. Its posting mentions both San Francisco and remote eligibility. Choose how to record the work arrangement, then point to the wording you used. | Start at Capture opportunity. Record time, chosen value, source use and hesitation. Target under 60 seconds. |
+| Recruiter calling | The same company has two applications. Find the PM submission, identify the résumé they received and explain why the opening project was selected. | Start at neutral Quick Recall. Record role, version, explanation and elapsed time. Target under 15 seconds. |
+| Prepare | Find evidence for a talking point, change the wording and schedule time to practice. Reopen the calendar and find the session. | Record source checked, edits, whether the locked note was preserved, and whether the saved session was found. |
+
+For the second task, the moderator prepares two distinct submissions before timing. Use the design persona Alex, with Figma PM (v4, Accessible Editor first) and UX Research (v2, Campus Transit Study first). Enter both through the normal capture, résumé and lock flows. Also create a later working version for the PM file. Use the IDs actually assigned by the server. These records belong only to that test account.
+
+For the third task, schedule an interview a few days ahead. If model drafting is available, ask the participant to verify and edit a generated point. If it is unavailable, ask them to create a cited point manually and mark AI drafting as untested. Record local timezone and grant each participant access before a remote session.
+
+| Participant | Capture time / work mode | Recall time / role / version | Source checked | Edit and calendar return | Perceived control (1–5) | Observed hesitation |
+| --- | --- | --- | --- | --- | --- | --- |
+| P1 | | | | | | |
+| P2 | | | | | | |
+| P3 | | | | | | |
+
+The table is blank until a participant performs a session. Record observed actions and quotes, then distinguish interpretation, the change proposed, and the outcome of a retest.

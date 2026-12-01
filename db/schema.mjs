@@ -1,0 +1,139 @@
+import {
+  sqliteTable,
+  text,
+  integer,
+  primaryKey,
+  index,
+  uniqueIndex,
+  foreignKey,
+} from "drizzle-orm/sqlite-core";
+
+const owner = () => text("owner").notNull();
+const id = () => text("id").notNull();
+const identity = (table) => primaryKey({ columns: [table.owner, table.id] });
+
+export const resumes = sqliteTable(
+  "resume_versions",
+  {
+    owner: owner(),
+    id: id(),
+    label: text("label").notNull(),
+    content: text("content").notNull(),
+    filename: text("filename").notNull(),
+    storageKey: text("storage_key").notNull(),
+    bytes: integer("bytes").notNull(),
+    created: text("created").notNull(),
+  },
+  (t) => [identity(t), index("resumes_by_owner_date").on(t.owner, t.created)],
+);
+
+export const applications = sqliteTable(
+  "applications",
+  {
+    owner: owner(),
+    id: id(),
+    code: text("code").notNull(),
+    company: text("company").notNull(),
+    role: text("role").notNull(),
+    location: text("location").notNull(),
+    workMode: text("work_mode").notNull(),
+    source: text("source").notNull(),
+    posting: text("posting").notNull(),
+    stage: text("stage").notNull(),
+    outcome: text("outcome").notNull(),
+    draftResume: text("draft_resume"),
+    draftNote: text("draft_note").notNull(),
+    packet: text("packet"),
+    submitted: text("submitted"),
+    created: text("created").notNull(),
+    updated: text("updated").notNull(),
+    revision: integer("revision").notNull(),
+  },
+  (t) => [
+    identity(t),
+    uniqueIndex("application_code").on(t.owner, t.code),
+    index("application_stage_updated").on(t.owner, t.stage, t.updated),
+    index("application_updated").on(t.owner, t.updated),
+    foreignKey({
+      columns: [t.owner, t.draftResume],
+      foreignColumns: [resumes.owner, resumes.id],
+    }),
+  ],
+);
+
+const applicationRef = (t) =>
+  foreignKey({
+    columns: [t.owner, t.application],
+    foreignColumns: [applications.owner, applications.id],
+  }).onDelete("cascade");
+export const events = sqliteTable(
+  "events",
+  {
+    owner: owner(),
+    id: id(),
+    application: text("application_id").notNull(),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    starts: integer("starts").notNull(),
+    ends: integer("ends").notNull(),
+    contact: text("contact").notNull(),
+    note: text("note").notNull(),
+    status: text("status").notNull(),
+    finalRound: integer("final_round").notNull(),
+    created: text("created").notNull(),
+  },
+  (t) => [
+    identity(t),
+    applicationRef(t),
+    index("event_calendar").on(t.owner, t.starts),
+    index("event_application").on(t.owner, t.application, t.starts),
+  ],
+);
+export const points = sqliteTable(
+  "brief_points",
+  {
+    owner: owner(),
+    id: id(),
+    application: text("application_id").notNull(),
+    text: text("text").notNull(),
+    origin: text("origin").notNull(),
+    source: text("source").notNull(),
+    quote: text("quote").notNull(),
+    status: text("status").notNull(),
+    revision: integer("revision").notNull(),
+    created: text("created").notNull(),
+  },
+  (t) => [
+    identity(t),
+    applicationRef(t),
+    index("points_by_application").on(t.owner, t.application),
+  ],
+);
+export const usage = sqliteTable(
+  "generation_usage",
+  {
+    owner: owner(),
+    day: text("day").notNull(),
+    amount: integer("amount").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.day] })],
+);
+
+export const invitations = sqliteTable(
+  "invitations",
+  {
+    owner: owner(),
+    id: id(),
+    sender: text("sender").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    application: text("application_id"),
+    event: text("event_id"),
+    created: text("created").notNull(),
+  },
+  (t) => [
+    identity(t),
+    applicationRef(t),
+    index("invitations_by_owner").on(t.owner, t.created),
+  ],
+);

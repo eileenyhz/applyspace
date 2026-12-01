@@ -1,0 +1,445 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { handleApi } from "../server/api.js";
+import { openLocalStorage } from "../scripts/local-storage.mjs";
+
+function setup(t) {
+  const temp = realpathSync(tmpdir()),
+    dir = mkdtempSync(join(temp, "applyspace-test-"));
+  let storage = openLocalStorage(dir);
+  t.after(() => {
+    storage.close();
+    const target = realpathSync(dir);
+    if (dirname(target) === temp)
+      rmSync(target, { recursive: true, force: true });
+  });
+  async function call(
+    route,
+    method = "GET",
+    data,
+    owner = "one",
+    extraHeaders = {},
+  ) {
+    const headers =
+      method === "GET"
+        ? {}
+        : { "x-applyspace-request": "1", origin: "https://office.example" };
+    const options = { method, headers: { ...headers, ...extraHeaders } };
+    if (data instanceof FormData) options.body = data;
+    else if (data !== undefined) {
+      options.headers["content-type"] = "application/json";
+      options.body = JSON.stringify(data);
+    }
+    const req = new Request("https://office.example/api/" + route, options);
+    const res = await handleApi(
+      req,
+      storage,
+      owner ? { id: owner, name: owner, email: "" } : null,
+    );
+    const payload = res.headers
+      .get("content-type")
+      ?.includes("application/json")
+      ? await res.json()
+      : await res.text();
+    return { status: res.status, data: payload };
+  }
+  async function record(owner = "one", suffix = "") {
+    const r = await call(
+      "applications",
+      "POST",
+      {
+        company: "Atlas",
+        role: "Product designer" + suffix,
+        source: "Careers page",
+        posting: "  Build accessible tools.\nUse feedback from interviews.\n",
+        workMode: "Hybrid",
+      },
+      owner,
+    );
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    return r.data;
+  }
+  async function version(label = "Product v2", owner = "one", pdf = false) {
+    const form = new FormData();
+    form.set("label", label);
+    form.set("content", "Tested keyboard navigation with participants.");
+    if (pdf)
+      form.set(
+        "file",
+        new Blob(["%PDF-1.5\nTest bytes\n%%EOF"], { type: "application/pdf" }),
+        "Résumé.pdf",
+      );
+    const r = await call("resumes", "POST", form, owner);
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    return r.data;
+  }
+  async function locked(owner = "one") {
+    let a = await record(owner);
+    const v = await version("Product v2", owner, true);
+    a = (
+      await call(
+        "applications/" + a.id + "/draft",
+        "POST",
+        {
+          resumeId: v.id,
+          note: "I led with accessible design.",
+          revision: a.revision,
+        },
+        owner,
+      )
+    ).data;
+    const result = await call(
+      "applications/" + a.id + "/lock",
+      "POST",
+      { confirm: true, revision: a.revision },
+      owner,
+    );
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    return result.data;
+  }
+  return {
+    call,
+    record,
+    version,
+    locked,
+    restart() {
+      storage.close();
+      storage = openLocalStorage(dir);
+    },
+  };
+}
+test("anonymous and cross-site writes are rejected; new accounts have empty real workspaces", async (t) => {
+  const s = setup(t);
+  assert.equal(
+    (await s.call("applications", "GET", undefined, null)).status,
+    401,
+  );
+  assert.equal(
+    (
+      await s.call("applications", "POST", {}, "one", {
+        origin: "https://elsewhere.example",
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await s.call("applications")).data.total, 0);
+  assert.equal((await s.call("resumes")).data.items.length, 0);
+});
+test("owner filters protect role, résumé PDF, event access and mutation", async (t) => {
+  const s = setup(t),
+    a = await s.locked(),
+    v = a.packet.resume;
+  assert.equal(
+    (await s.call("applications", "GET", undefined, "two")).data.total,
+    0,
+  );
+  for (const path of ["applications/" + a.id, "resumes/" + v.id + "/file"]) {
+    assert.equal((await s.call(path, "GET", undefined, "two")).status, 404);
+  }
+  const b = await s.record("two");
+  assert.equal(
+    (
+      await s.call(
+        "applications/" + b.id + "/draft",
+        "POST",
+        { revision: 1, resumeId: v.id },
+        "two",
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await s.call(
+        "applications/" + a.id + "/stage",
+        "POST",
+        { revision: a.revision, stage: "decision" },
+        "two",
+      )
+    ).status,
+    404,
+  );
+  assert.match((await s.call("resumes/" + v.id + "/file")).data, /%PDF-1.5/);
+});
+test("same capture retried on two requests yields exactly one application", async (t) => {
+  const s = setup(t),
+    inbound = {
+      requestId: crypto.randomUUID(),
+      company: "A",
+      role: "PM",
+      posting: "Plan a roadmap.",
+    };
+  const responses = await Promise.all([
+    s.call("applications", "POST", inbound),
+    s.call("applications", "POST", inbound),
+  ]);
+  assert.equal(responses[0].data.id, responses[1].data.id);
+  assert.equal((await s.call("applications")).data.total, 1);
+});
+test("a locked packet survives working edits, stale requests and a full database reopen", async (t) => {
+  const s = setup(t),
+    a = await s.locked(),
+    v = await s.version("Working draft v3");
+  const updated = await s.call("applications/" + a.id + "/draft", "POST", {
+    resumeId: v.id,
+    revision: a.revision,
+    note: "Revised",
+  });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(updated.data.packet, a.packet);
+  assert.equal(
+    (
+      await s.call("applications/" + a.id + "/draft", "POST", {
+        resumeId: v.id,
+        revision: a.revision,
+        note: "Stale",
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await s.call("applications/" + a.id + "/lock", "POST", {
+        confirm: true,
+        revision: updated.data.revision,
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (await s.call("resumes/" + a.packet.resume.id, "DELETE")).status,
+    409,
+  );
+  s.restart();
+  const stored = (await s.call("applications/" + a.id)).data;
+  assert.equal(
+    stored.packet.posting,
+    "  Build accessible tools.\nUse feedback from interviews.\n",
+  );
+  assert.equal(stored.packet.note, "I led with accessible design.");
+  assert.equal(stored.draft_note, "Revised");
+  assert.equal(stored.packet.resume.label, "Product v2");
+  assert.equal(stored.draft_resume, v.id);
+  assert.match(
+    (await s.call("resumes/" + a.packet.resume.id + "/file")).data,
+    /Test bytes/,
+  );
+});
+test("quick recall, ID search, sort, and pagination keep same-company applications distinct", async (t) => {
+  const s = setup(t),
+    a = await s.locked();
+  await s.record("one", " II");
+  assert.equal((await s.call("applications?q=Atlas")).data.total, 2);
+  assert.equal(
+    (await s.call("applications?q=atlas&locked=1")).data.items[0].id,
+    a.id,
+  );
+  assert.equal(
+    (await s.call("applications?stage=draft&locked=1")).data.total,
+    0,
+  );
+  assert.equal(
+    (await s.call("applications?q=" + encodeURIComponent("#" + a.code))).data
+      .items[0].id,
+    a.id,
+  );
+  assert.equal(
+    (await s.call("applications?limit=1&page=2&sort=company")).data.items[0]
+      .role,
+    "Product designer II",
+  );
+});
+test("invitation matching is atomic, respects account boundaries and cannot double-link a message", async (t) => {
+  const s = setup(t),
+    a = await s.locked();
+  const inv = (
+    await s.call("invitations", "POST", {
+      sender: "Recruiting",
+      subject: "Design interview",
+      body: "Meet the team.",
+    })
+  ).data;
+  const b = await s.locked("two"),
+    slot = {
+      kind: "interview",
+      title: "Team interview",
+      starts: Date.now() + 2 * 86400000,
+      minutes: 30,
+      inviteId: inv.id,
+    };
+  assert.equal(
+    (await s.call("applications/" + b.id + "/events", "POST", slot, "two"))
+      .status,
+    409,
+  );
+  const r = await s.call("applications/" + a.id + "/events", "POST", slot);
+  assert.equal(r.status, 201, JSON.stringify(r));
+  assert.equal(
+    (
+      await s.call("applications/" + a.id + "/events", "POST", {
+        ...slot,
+        starts: slot.starts + 86400000,
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (await s.call("invitations")).data.items[0].application_id,
+    a.id,
+  );
+  assert.equal(
+    (await s.call("applications/" + a.id)).data.stage,
+    "interviewing",
+  );
+});
+test("prep blocks protect against overlapping writes, finish before the next round and export in UTC", async (t) => {
+  const s = setup(t),
+    a = await s.locked(),
+    base = Date.now() + 86400000;
+  const endpoint = "applications/" + a.id + "/events",
+    slot = { kind: "prep", title: "Review, notes", starts: base, minutes: 30 };
+  assert.equal(
+    (
+      await s.call(endpoint, "POST", {
+        ...slot,
+        title: "Hiring interview",
+        kind: "interview",
+        starts: base + 3600000,
+      })
+    ).status,
+    201,
+  );
+  const pair = await Promise.all([
+    s.call(endpoint, "POST", slot),
+    s.call(endpoint, "POST", slot),
+  ]);
+  assert.deepEqual(pair.map((r) => r.status).sort(), [201, 409]);
+  assert.equal(
+    (await s.call(endpoint, "POST", { ...slot, starts: base + 7200000 }))
+      .status,
+    409,
+  );
+  assert.match((await s.call("calendar.ics")).data, /DTSTART:\d{8}T\d{6}Z/);
+  assert.match((await s.call("calendar.ics")).data, /Review\\, notes/);
+  const event = pair.find((r) => r.status === 201).data.id;
+  assert.equal(
+    (await s.call("events/" + event, "PATCH", { status: "cancelled" }, "two"))
+      .status,
+    404,
+  );
+  assert.equal(
+    (await s.call("events/" + event, "PATCH", { status: "cancelled" })).status,
+    200,
+  );
+  assert.doesNotMatch((await s.call("calendar.ics")).data, /Review\\, notes/);
+});
+test("completing an ordinary round preserves interviewing; the last final round moves to awaiting decision", async (t) => {
+  const s = setup(t),
+    a = await s.locked(),
+    path = "applications/" + a.id + "/events";
+  for (const [i, finalRound] of [false, true].entries()) {
+    const ev = await s.call(path, "POST", {
+      kind: "interview",
+      title: "Round " + (i + 1),
+      starts: Date.now() + (i + 1) * 86400000,
+      minutes: 30,
+      finalRound,
+    });
+    assert.equal(ev.status, 201);
+    assert.equal(
+      (await s.call("events/" + ev.data.id, "PATCH", { status: "completed" }))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await s.call("applications/" + a.id)).data.stage,
+      finalRound ? "decision" : "interviewing",
+    );
+  }
+  const latest = (await s.call("applications/" + a.id)).data;
+  assert.equal(
+    (
+      await s.call("applications/" + a.id + "/stage", "POST", {
+        stage: "result",
+        outcome: "offer",
+        revision: latest.revision,
+      })
+    ).data.outcome,
+    "offer",
+  );
+});
+test("source citations are verified and editing or dismissing prep does not alter original wording", async (t) => {
+  const s = setup(t),
+    a = await s.locked(),
+    path = "applications/" + a.id + "/points";
+  const input = {
+    source: "posting",
+    text: "How do users inform decisions?",
+    quote: "Use feedback from interviews.",
+  };
+  assert.equal(
+    (await s.call(path, "POST", { ...input, quote: "Unauthored claim" }))
+      .status,
+    400,
+  );
+  assert.equal((await s.call(path, "POST", input)).status, 201);
+  let details = (await s.call("applications/" + a.id)).data;
+  const p = details.points[0];
+  assert.equal(p.quote, input.quote);
+  assert.equal(
+    (
+      await s.call("points/" + p.id, "PATCH", {
+        revision: p.revision,
+        text: "My wording",
+        status: "dismissed",
+      })
+    ).status,
+    200,
+  );
+  details = (await s.call("applications/" + a.id)).data;
+  assert.equal(details.points[0].text, "My wording");
+  assert.equal(details.points[0].quote, input.quote);
+  assert.deepEqual(details.packet, a.packet);
+});
+test("file deletion cascades related notes and scheduled events, and leaves the user’s version available", async (t) => {
+  const s = setup(t),
+    a = await s.locked(),
+    path = "applications/" + a.id;
+  await s.call(path + "/events", "POST", {
+    kind: "prep",
+    title: "Read",
+    starts: Date.now() + 86400000,
+    minutes: 30,
+  });
+  await s.call(path + "/points", "POST", { text: "Introduce the project" });
+  const latest = (await s.call(path)).data;
+  assert.equal(
+    (
+      await s.call(path, "DELETE", {
+        code: latest.code,
+        revision: latest.revision,
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await s.call(path)).status, 404);
+  assert.equal(
+    (
+      await s.call(
+        "events?from=" + Date.now() + "&to=" + (Date.now() + 86400000 * 3),
+      )
+    ).data.items.length,
+    0,
+  );
+  assert.equal(
+    (await s.call("resumes/" + a.packet.resume.id + "/file")).status,
+    200,
+  );
+  assert.equal(
+    (await s.call("resumes/" + a.packet.resume.id, "DELETE")).status,
+    200,
+  );
+});

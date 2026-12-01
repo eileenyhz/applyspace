@@ -1,0 +1,15 @@
+{
+  "name": "applyspace",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A private application workspace with a durable archive of each submission.",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test",
+    "build": "node scripts/build.mjs",
+    "db:generate": "drizzle-kit generate --config drizzle.config.mjs"
+  },
+  "engines": {"node": ">=22.16.0"},
+  "devDependencies": {"drizzle-kit":"0.31.10","drizzle-orm":"0.45.2","esbuild":"0.28.0"}
+}
