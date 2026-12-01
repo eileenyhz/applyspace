@@ -24,9 +24,20 @@ const app = await build({
   format: "esm",
   platform: "browser",
   target: "es2022",
+  external: ["/pack-pdf.js"],
   write: false,
 });
 asset("/app.js", "text/javascript; charset=utf-8", app.outputFiles[0].contents);
+const pdfClient = await build({
+  entryPoints: [join(root, "src/pack-pdf.js")],
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  minify: true,
+  write: false,
+});
+asset("/pack-pdf.js", "text/javascript; charset=utf-8", pdfClient.outputFiles[0].contents);
 asset(
   "/index.html",
   "text/html; charset=utf-8",

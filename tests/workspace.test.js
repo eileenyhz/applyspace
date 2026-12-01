@@ -111,6 +111,101 @@ function setup(t) {
     },
   };
 }
+
+test("interview export uses the locked packet and only the selected linked invitation", async (t) => {
+  const s = setup(t);
+  const source = "https://jobs.example.org/opening?job=178";
+  const app = (await s.call("applications", "POST", {
+    company: "Northline Studio", role: "Product manager", source,
+    posting: "Reviewed posting for this role.", originalPosting: "Original wording before review.",
+  })).data;
+  const form = new FormData();
+  form.set("label", "PM submitted v4");
+  form.set("file", new Blob(["%PDF-1.4\nfixture"]), "application.pdf");
+  const resume = (await s.call("resumes", "POST", form)).data;
+  const draft = (await s.call("applications/" + app.id + "/draft", "POST", {
+    resumeId: resume.id, revision: app.revision, note: "Led with usability findings.",
+  })).data;
+  const endpoint = "applications/" + app.id + "/interview-pack";
+  assert.equal((await s.call(endpoint)).status, 409);
+  const locked = (await s.call("applications/" + app.id + "/lock", "POST", {
+    revision: draft.revision, confirm: true,
+  })).data;
+  await s.call("resumes/" + resume.id + "/transcript", "PATCH", {
+    confirmed: true, content: "Confirmed later against the submitted PDF.",
+  });
+  const replacement = await s.version("Working v5");
+  await s.call("applications/" + app.id + "/draft", "POST", {
+    resumeId: replacement.id, revision: locked.revision, note: "Private later draft.",
+  });
+  const invitation = (await s.call("invitations", "POST", {
+    sender: "do-not-export@example.org", subject: "Round two", body: "Full private meeting details.",
+  })).data;
+  await s.call("invitations/" + invitation.id, "PATCH", { applicationId: app.id });
+  const specific = endpoint + "?invitationId=" + invitation.id;
+  const result = await s.call(specific);
+  assert.equal(result.status, 200);
+  const { sections, resumeFile, prompt, submissionStatus } = result.data;
+  const section = (id) => sections.find((item) => item.id === id).text;
+  assert.equal(submissionStatus, "locked");
+  assert.deepEqual(resumeFile, { id: resume.id, filename: "application.pdf" });
+  assert.equal(section("JD"), app.posting);
+  assert.equal(section("ORIGINAL-JD"), app.original_posting);
+  assert.equal(section("LINK"), source);
+  assert.equal(section("ANGLE"), "Led with usability findings.");
+  assert.match(section("RESUME"), /Confirmed later against the submitted PDF/);
+  assert.match(section("INVITE"), /Round two/);
+  assert.match(prompt, /Product manager at Northline Studio/);
+  assert.doesNotMatch(JSON.stringify(result.data), /Working v5|Private later draft|do-not-export|Full private meeting/);
+  assert.match(JSON.stringify((await s.call(specific + "&includeInvitation=1")).data), /Full private meeting details/);
+  assert.equal((await s.call(endpoint)).data.sections.some((item) => item.id === "INVITE"), false);
+  assert.equal((await s.call(specific, "GET", undefined, "two")).status, 404);
+  assert.equal((await s.call(endpoint, "GET", undefined, null)).status, 401);
+  const otherRole = await s.locked();
+  assert.equal((await s.call("applications/" + otherRole.id + "/interview-pack?invitationId=" + invitation.id)).status, 404);
+});
+
+test("reported applications export gaps and keep unconfirmed drafts out of the pack", async (t) => {
+  const s = setup(t);
+  const app = (await s.call("applications", "POST", {
+    company: "Example", role: "Research", alreadyApplied: true, applied: "2025-01-02",
+    source: "https://office.example/api/resumes/secret/file",
+  })).data;
+  const draft = await s.version("Draft only");
+  await s.call("applications/" + app.id + "/draft", "POST",
+    { revision: app.revision, resumeId: draft.id, note: "Unconfirmed reason" });
+  const result = await s.call("applications/" + app.id + "/interview-pack");
+  assert.equal(result.status, 200);
+  assert.equal(result.data.resumeFile, null);
+  assert.equal(result.data.submissionStatus, "reported");
+  const missing = result.data.sections.filter((item) => item.availability === "missing");
+  assert.deepEqual(missing.map((section) => section.id), ["LINK", "JD", "RESUME", "ANGLE"]);
+  assert.doesNotMatch(JSON.stringify(result.data), /Draft only|Unconfirmed reason|secret\/file/);
+});
+
+test("late source evidence keeps its provenance and credential-bearing posting URLs stay out", async (t) => {
+  const s = setup(t);
+  const report = { company: "Example", role: "PM", alreadyApplied: true, applied: "2025-01-02" };
+  const app = (await s.call("applications", "POST", report)).data;
+  const resume = await s.version("Submitted v1");
+  const draft = (await s.call("applications/" + app.id + "/draft", "POST",
+    { revision: app.revision, resumeId: resume.id })).data;
+  const locked = (await s.call("applications/" + app.id + "/lock", "POST",
+    { revision: draft.revision, confirm: true })).data;
+  const source = "https://job-boards.greenhouse.io/embed/job_app?for=example&token=54321";
+  await s.call("applications/" + app.id + "/posting", "POST",
+    { revision: locked.revision, posting: "Recovered posting", source });
+  const { sections } = (await s.call("applications/" + app.id + "/interview-pack")).data;
+  assert.equal(sections.find((item) => item.id === "LINK").text, source);
+  assert.match(sections.find((item) => item.id === "LINK").title, /after locking/);
+  assert.match(sections.find((item) => item.id === "JD").title, /after locking/);
+  const privateRole = (await s.call("applications", "POST", {
+    ...report, source: "https://example.org/career#access_token=private",
+  })).data;
+  const exported = (await s.call("applications/" + privateRole.id + "/interview-pack")).data;
+  assert.equal(exported.sections.find((item) => item.id === "LINK").availability, "missing");
+  assert.doesNotMatch(JSON.stringify(exported), /access_token/);
+});
 test("anonymous and cross-site writes are rejected; new accounts have empty real workspaces", async (t) => {
   const s = setup(t);
   assert.equal(

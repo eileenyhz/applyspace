@@ -42,6 +42,7 @@ Site sharing controls who can reach the account page. For a restricted deploymen
 3. Attach a résumé or a supporting document to the role. Preview PDFs and compare résumé versions from across the library. Review the document text before using it as evidence in the interview brief.
 4. After applying, lock the version you sent and your reason for choosing it. Quick Recall retrieves that snapshot. Search and filter the workspace to find a role or the next interview on desktop or mobile.
 5. Match an invitation to a role as soon as it arrives and schedule it when the time is known. Rescheduling preserves the invitation and interview round. On recording an outcome, review upcoming interviews and practice sessions. Export events as an iCalendar file.
+6. Open the interview prep pack from a matched invitation or submitted role. Copy the interview prompt and download the PDF to use with your preferred AI assistant. Review the saved posting, source link and submitted résumé, and choose whether to include the original résumé PDF or the invitation message. Only the user chooses where to send the file.
 
 ## Server and hosting
 

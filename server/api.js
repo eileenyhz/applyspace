@@ -34,6 +34,7 @@ import {
   calendarFile,
 } from "./inbox.js";
 import { importJob } from "./job-import.js";
+import { interviewPack } from "./interview-pack.js";
 import { attachRoleFile, removeRoleFile } from "./role-files.js";
 import { findCaptureMatches, supplementPosting } from "./intake.js";
 import {
@@ -166,6 +167,8 @@ export async function handleApi(req, env, platformAccount, auth = hostedAuth) {
         return await removeInvite(ctx, id);
     }
     if (resource === "applications") {
+      if (id && op === "interview-pack" && path.length === 3 && method === "GET")
+        return await interviewPack(ctx, id, url.searchParams, url.origin);
       if (id && op === "posting" && path.length === 3 && method === "POST")
         return await supplementPosting(ctx, id, await readJson(req));
       if (id && op === "files") {

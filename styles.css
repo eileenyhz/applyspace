@@ -1306,6 +1306,55 @@ dialog {
 dialog::backdrop {
   background: #172b3866;
 }
+.export-pack {
+  display: grid;
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.export-pack p {
+  margin: 0;
+}
+.export-pack .pack-role {
+  color: var(--ink);
+}
+.pack-controls {
+  display: grid;
+  gap: 0.6rem;
+}
+.pack-controls:empty {
+  display: none;
+}
+.pack-controls input {
+  flex-shrink: 0;
+}
+.pack-controls strong {
+  font-weight: 500;
+}
+.pack-controls small {
+  display: block;
+  color: var(--muted);
+}
+.pack-sources {
+  border-block: 1px solid var(--line);
+  padding-block: 0.65rem;
+}
+.pack-sources summary {
+  cursor: pointer;
+}
+.pack-sources [data-pack-sources] {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.8rem 0;
+}
+.pack-sources [data-pack-sources] details {
+  padding-left: 0.65rem;
+}
+.pack-sources textarea {
+  width: 100%;
+}
+.export-pack .pack-status {
+  font-size: 0.875rem;
+}
 dialog:has(.document-reader) {
   width: min(850px, calc(100vw - 2rem));
 }

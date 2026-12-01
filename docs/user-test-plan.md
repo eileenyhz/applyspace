@@ -16,6 +16,8 @@ For the second task, the moderator prepares two distinct submissions before timi
 
 For the third task, schedule an interview a few days ahead. If model drafting is available, ask the participant to verify and edit a generated point. If it is unavailable, ask them to create a cited point manually and mark AI drafting as untested. Record local timezone.
 
+After the timed tasks, ask Alex to prepare for the PM interview with an AI assistant of their choice. Start from the matched invitation. Observe whether the participant can find the export, identify the saved posting and the exact submitted résumé in the downloaded PDF, and explain which parts they would share. Record whether they can copy the prompt without help. The participant can stop after inspecting the PDF.
+
 | Participant | Capture time / work mode | Recall time / role / version | Source checked | Edit and calendar return | Perceived control (1–5) | Observed hesitation |
 | --- | --- | --- | --- | --- | --- | --- |
 | P1 | | | | | | |

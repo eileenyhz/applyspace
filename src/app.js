@@ -27,6 +27,7 @@ import {
   safeURL,
 } from "./ui.js";
 import { eventForm, eventPolicyField } from "./interview.js";
+import { openInterviewPack } from "./interview-pack.js";
 import {
   shell,
   accountPage,
@@ -535,6 +536,9 @@ async function act(target) {
       return;
     case "export-calendar":
       await downloadCalendar();
+      return;
+    case "interview-pack":
+      await openInterviewPack(openModal, modal, target.dataset.app, target.dataset.invite);
       return;
     case "google-retry":
       location.reload();

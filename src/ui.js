@@ -203,6 +203,25 @@ async function checkedFetch(route, init, params) {
   }
   return response;
 }
+export async function resumePdf(id) {
+  const response = await checkedFetch("resumes/" + encodeURIComponent(id) + "/file", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { accept: "application/pdf" },
+  });
+  return response.blob();
+}
+export function saveDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 export async function downloadCalendar() {
   const response = await checkedFetch("calendar.ics", {
     method: "GET",
@@ -210,12 +229,7 @@ export async function downloadCalendar() {
     cache: "no-store",
     headers: { accept: "text/calendar" },
   });
-  const url = URL.createObjectURL(await response.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "ApplySpace.ics";
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveDownload(await response.blob(), "ApplySpace.ics");
 }
 export async function api(
   route,

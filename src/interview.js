@@ -8,6 +8,7 @@ import {
   formatDay,
   formatTime,
 } from "./ui.js";
+import { interviewPackButton } from "./interview-pack.js";
 
 export function eventEditButton(ev, appId) {
   return button(
@@ -21,7 +22,7 @@ export function eventEditButton(ev, appId) {
 export function inboxInvitationActions(invite) {
   if (!invite.application_id)
     return button("Match application", "match", "primary", idAttr(invite.id));
-  const open = link(
+  const open = interviewPackButton(invite.application_id, invite.id) + link(
     "Open #" + invite.code,
     "application/" + invite.application_id,
   );

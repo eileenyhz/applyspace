@@ -22,6 +22,7 @@
     "@noble/hashes": "2.0.1",
     "htmlparser2": "10.0.0",
     "jose": "6.2.19",
+    "pdf-lib": "1.17.1",
     "unpdf": "1.6.2"
   }
 }
