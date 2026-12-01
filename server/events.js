@@ -2,7 +2,6 @@ import {
   field,
   choice,
   getApp,
-  requirePacket,
   first,
   rows,
   statement,
@@ -28,7 +27,7 @@ export async function listEvents(ctx, params) {
     items: await rows(
       ctx,
       `SELECT e.id,e.application_id,e.kind,e.title,e.starts,e.ends,e.status,e.contact,e.note,
-    e.final_round,a.code,a.company,a.role FROM events e JOIN applications a ON a.owner=e.owner AND a.id=e.application_id
+    e.final_round,a.code,a.company,a.role,(a.packet IS NOT NULL) AS has_packet FROM events e JOIN applications a ON a.owner=e.owner AND a.id=e.application_id
     WHERE e.owner=? AND e.starts<? AND e.ends>? ORDER BY e.starts,e.id`,
       ctx.owner,
       to,
@@ -38,22 +37,13 @@ export async function listEvents(ctx, params) {
 }
 export async function addEvent(ctx, id, data) {
   const app = await getApp(ctx, id);
-  requirePacket(app);
+  if (!app.submitted)
+    reject(409, "Record the submission before scheduling an event.");
   if (app.stage === "result")
     reject(409, "Reopen the application before adding another event.");
   const kind = choice(data.kind, ["interview", "prep"], "event type");
   const title = field(data.title, "an event title", 160, true);
-  const start = Number(data.starts),
-    duration = Number(data.minutes);
-  if (
-    !Number.isSafeInteger(start) ||
-    start < Date.now() - 60000 ||
-    start > Date.now() + 5 * 366 * 86400000 ||
-    !Number.isInteger(duration) ||
-    duration < 5 ||
-    duration > 480
-  )
-    reject(400, "Choose a future time and a duration from 5 to 480 minutes.");
+  const { start, duration } = slotTime(data);
   const end = start + duration * 60000,
     eventId = newId(),
     now = timestamp();
@@ -63,8 +53,8 @@ export async function addEvent(ctx, id, data) {
   const insert = statement(
     ctx,
     `INSERT INTO events(owner,id,application_id,kind,title,starts,ends,contact,note,status,final_round,created)
-    SELECT ?,?,?,?,?,?,?,?,?,'scheduled',?,? WHERE EXISTS(SELECT 1 FROM applications WHERE owner=? AND id=? AND packet IS NOT NULL AND stage!='result')
-    AND (? IS NULL OR EXISTS(SELECT 1 FROM invitations WHERE owner=? AND id=? AND application_id IS NULL))
+    SELECT ?,?,?,?,?,?,?,?,?,'scheduled',?,? WHERE EXISTS(SELECT 1 FROM applications WHERE owner=? AND id=? AND submitted IS NOT NULL AND stage!='result')
+    AND (? IS NULL OR EXISTS(SELECT 1 FROM invitations WHERE owner=? AND id=? AND event_id IS NULL AND (application_id IS NULL OR application_id=?)))
     AND NOT EXISTS(SELECT 1 FROM events WHERE owner=? AND status='scheduled' AND starts<? AND ends>?)
     AND (?!='prep' OR NOT EXISTS(SELECT 1 FROM events WHERE owner=? AND application_id=? AND kind='interview'
       AND status='scheduled' AND starts>=? AND starts<?))`,
@@ -84,6 +74,7 @@ export async function addEvent(ctx, id, data) {
     inviteId,
     ctx.owner,
     inviteId,
+    id,
     ctx.owner,
     end,
     start,
@@ -119,6 +110,36 @@ export async function addEvent(ctx, id, data) {
       ),
     );
   const [saved] = await ctx.db.batch(batch);
+  if (!saved.meta.changes && inviteId) {
+    const prior = await first(
+      ctx,
+      `SELECT i.event_id,i.application_id,e.title,e.starts,e.ends,e.status,e.contact,e.note,e.final_round
+      FROM invitations i LEFT JOIN events e ON e.owner=i.owner AND e.id=i.event_id WHERE i.owner=? AND i.id=?`,
+      ctx.owner,
+      inviteId,
+    );
+    if (!prior || (prior.application_id && prior.application_id !== id))
+      reject(
+        409,
+        "This invitation is no longer available for this role. Check the inbox.",
+      );
+    if (prior.event_id) {
+      if (
+        prior.status === "scheduled" &&
+        prior.title === title &&
+        prior.starts === start &&
+        prior.ends === end &&
+        prior.contact === (data.contact || "").trim() &&
+        prior.note === (data.note || "").trim() &&
+        prior.final_round === Number(data.finalRound === true)
+      )
+        return json({ id: prior.event_id });
+      reject(
+        409,
+        "This invitation already has an event. Open the role to view or reschedule it.",
+      );
+    }
+  }
   if (!saved.meta.changes)
     reject(
       409,
@@ -126,7 +147,76 @@ export async function addEvent(ctx, id, data) {
     );
   return json({ id: eventId }, 201);
 }
+function slotTime(data) {
+  const start = Number(data.starts),
+    duration = Number(data.minutes);
+  if (
+    !Number.isSafeInteger(start) ||
+    start < Date.now() - 60000 ||
+    start > Date.now() + 5 * 366 * 86400000 ||
+    !Number.isInteger(duration) ||
+    duration < 5 ||
+    duration > 480
+  )
+    reject(400, "Choose a future time and a duration from 5 to 480 minutes.");
+  return { start, duration };
+}
+async function reschedule(ctx, id, data) {
+  const event = await first(
+    ctx,
+    "SELECT application_id,kind,starts,ends,status FROM events WHERE owner=? AND id=?",
+    ctx.owner,
+    id,
+  );
+  if (!event) missing();
+  if (event.status !== "scheduled")
+    reject(409, "This event is no longer scheduled.");
+  const { start, duration } = slotTime(data),
+    end = start + duration * 60000;
+  if (event.starts === start && event.ends === end)
+    return json({ id, starts: start, ends: end });
+  if (event.starts !== data.previousStarts || event.ends !== data.previousEnds)
+    conflict();
+  const result = await ctx.db.batch([
+    statement(
+      ctx,
+      `UPDATE events SET starts=?,ends=? WHERE owner=? AND id=? AND status='scheduled' AND starts=? AND ends=?
+      AND NOT EXISTS (SELECT 1 FROM events WHERE owner=? AND id!=? AND status='scheduled' AND starts<? AND ends>?)
+      AND (?!='prep' OR NOT EXISTS (SELECT 1 FROM events WHERE owner=? AND application_id=? AND kind='interview'
+        AND status='scheduled' AND starts>=? AND starts<?))`,
+      start,
+      end,
+      ctx.owner,
+      id,
+      event.starts,
+      event.ends,
+      ctx.owner,
+      id,
+      end,
+      start,
+      event.kind,
+      ctx.owner,
+      event.application_id,
+      Date.now(),
+      end,
+    ),
+    statement(
+      ctx,
+      "UPDATE applications SET updated=?,revision=revision+1 WHERE owner=? AND id=? AND changes()=1",
+      timestamp(),
+      ctx.owner,
+      event.application_id,
+    ),
+  ]);
+  if (!result[0].meta.changes)
+    reject(
+      409,
+      "Time unavailable or event changed. Check the calendar and try another time.",
+    );
+  return json({ id, starts: start, ends: end });
+}
 export async function changeEvent(ctx, id, data) {
+  if (Object.hasOwn(data, "starts")) return reschedule(ctx, id, data);
   const status = choice(
     data.status,
     ["completed", "cancelled"],

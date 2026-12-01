@@ -16,6 +16,8 @@ import {
   versionTools,
 } from "./ui.js";
 
+import { inboxInvitationActions, eventEditButton } from "./interview.js";
+
 export function shell(content, view, session) {
   const nav = [
     ["applications", "Workspace", "workspace"],
@@ -37,27 +39,60 @@ export function shell(content, view, session) {
       .map((w) => w[0])
       .join("")
       .toUpperCase();
-  return `<div class="layout"><aside class="rail"><a class="brand" href="#applications">ApplySpace</a><nav aria-label="Main navigation"><span class="eyebrow">My workspace</span>${nav.map(([route, label, g]) => `<a href="#${route}" class="nav-item ${route === active ? "active" : ""}" ${route === active ? 'aria-current="page"' : ""}>${icon(g)}${label}</a>`).join("")}</nav><div class="rail-bottom"><div class="avatar">${e(initials)}</div><div class="profile-name">${e(profile.name)}</div><a href="${e(session.signOut)}" target="_top" class="quiet">Sign out</a><div class="project-links"><a href="https://www.figma.com/design/voc9ZipphFTPIiZNM5AyG3/Team8_IDSN523_Final-Project?node-id=119-3208" target="_blank" rel="noreferrer">Design</a><a href="https://github.com/eileenyhz/applyspace" target="_blank" rel="noreferrer">GitHub</a></div></div></aside>
-    <main id="main" tabindex="-1"><div class="top"><span class="eyebrow">Personal workspace</span><div><a class="mobile-account quiet" href="${e(session.signOut)}" target="_top">Sign out</a><span class="today">${e(new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</span><a class="top-inbox" href="#inbox" aria-label="Interview inbox">${icon("inbox")}<span>Inbox</span></a></div></div>${content}</main></div>`;
+  const accountAction = (mobile = false) => {
+    const style = mobile ? "mobile-account quiet" : "quiet";
+    return session.guest
+      ? `<button type="button" class="guest-exit ${style}" data-act="guest-leave">Exit guest</button>`
+      : `<a href="${e(session.signOut)}" target="_top" class="${style}">Sign out</a>`;
+  };
+  return `<div class="layout"><aside class="rail"><a class="brand" href="#applications">ApplySpace</a><nav aria-label="Main navigation"><span class="eyebrow">My workspace</span>${nav.map(([route, label, g]) => `<a href="#${route}" class="nav-item ${route === active ? "active" : ""}" ${route === active ? 'aria-current="page"' : ""}>${icon(g)}${label}</a>`).join("")}</nav><div class="rail-bottom"><div class="avatar">${e(initials)}</div><div class="profile-name">${e(profile.name)}</div>${accountAction()}<div class="project-links"><a href="https://www.figma.com/design/voc9ZipphFTPIiZNM5AyG3/Team8_IDSN523_Final-Project?node-id=119-3208" target="_blank" rel="noreferrer">Design</a><a href="https://github.com/eileenyhz/applyspace" target="_blank" rel="noreferrer">GitHub</a></div></div></aside>
+    <main id="main" tabindex="-1"><div class="top"><span class="eyebrow ${session.guest ? "guest-badge" : ""}">${session.guest ? "Guest workspace" : "Personal workspace"}</span><div>${accountAction(true)}<span class="today">${e(new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</span><a class="top-inbox" href="#inbox" aria-label="Interview inbox">${icon("inbox")}<span>Inbox</span></a></div></div>${content}</main></div>`;
 }
 export function signedOut(session) {
-  return `<main class="auth-wrap"><div class="brand">ApplySpace</div><section class="panel"><div class="empty-mark">${icon("workspace")}</div><h1>Your applications</h1><p class="muted">Sign in to keep each role, submitted résumé and interview in one place.</p><div class="actions"><a class="btn primary" href="${e(session.signIn)}" target="_top">${session.local ? "Open local account" : "Sign in with ChatGPT"}</a></div></section></main>`;
+  const signInLabel = session.local
+    ? "Open local account"
+    : "Sign in with ChatGPT";
+  const signInDescription = session.local
+    ? "Sign in or create an account to keep your applications on this computer."
+    : "Sign in to save your applications and reopen your files across devices.";
+  return `<main class="welcome" id="main" tabindex="-1">
+    <header class="welcome-header"><span class="welcome-mark" aria-hidden="true">${icon("workspace")}</span><span class="brand">ApplySpace</span></header>
+    <div class="welcome-layout"><section class="welcome-intro" aria-labelledby="welcome-title">
+      <h1 id="welcome-title">Remember<br>what you sent.</h1>
+      <p>Keep each job posting, the résumé you submitted and your interview notes in one workspace.</p>
+      <div class="welcome-actions"><a class="btn primary" href="${e(session.signIn)}" target="_top">${signInLabel}</a>
+      <p>${signInDescription}</p>
+      ${session.guestAvailable ? '<div class="welcome-divider"></div><button class="btn welcome-guest" type="button" data-act="guest-enter">Continue as guest</button><p>Try the workspace in this browser for up to 7 days. Exiting guest mode ends access to these files.</p>' : ""}</div>
+    </section>
+    <div class="welcome-art" aria-hidden="true"><div class="welcome-art-canvas">
+      <div class="welcome-paper-back"></div>
+      <article class="welcome-file"><div class="welcome-file-head"><span class="eyebrow">Example application file</span>${icon("workspace")}</div>
+        <h2>Product Manager</h2><p>Northline Studio</p>
+        <div class="welcome-file-row"><span class="welcome-icon">${icon("resumes")}</span><div><small>Submitted résumé</small><b>Product · Version 4</b></div></div>
+        <div class="welcome-file-row"><span class="welcome-icon">${icon("calendar")}</span><div><small>Next interview</small><b>Portfolio conversation</b></div></div>
+      </article><div class="welcome-slip">${icon("lock")}<span>As submitted</span></div>
+    </div></div></div>
+  </main>`;
 }
 function pager(result) {
   if (!result.total) return "";
-  return `<div class="pager"><span>${(result.page - 1) * result.limit + 1}–${Math.min(result.page * result.limit, result.total)} of ${result.total}</span><div>${button("Previous", "page", "", 'data-page="' + (result.page - 1) + '" ' + (result.page === 1 ? "disabled" : ""))}<span>${result.page} / ${result.pages}</span>${button("Next", "page", "", 'data-page="' + (result.page + 1) + '" ' + (result.page === result.pages ? "disabled" : ""))}</div></div>`;
+  return `<div class="pager"><span>${(result.page - 1) * result.limit + 1}–${Math.min(result.page * result.limit, result.total)} of ${result.total}</span><div>${button("Previous", "page", "", 'id="list-prev" data-page="' + (result.page - 1) + '" ' + (result.page === 1 ? "disabled" : ""))}<span>${result.page} / ${result.pages}</span>${button("Next", "page", "", 'id="list-next" data-page="' + (result.page + 1) + '" ' + (result.page === result.pages ? "disabled" : ""))}</div></div>`;
 }
 export function applications(result, filter, recall = false) {
   const total = Object.values(result.counts).reduce((x, n) => x + n, 0);
   const title = recall ? "Quick Recall" : "Applications";
+  const filtered = Boolean(filter.q || filter.stage !== "all" || filter.due);
+  const actions =
+    link("Capture opportunity", "capture", "primary", "plus") +
+    link("Already applied", "log-applied");
   const html = heading(
     title,
     recall
       ? "Find the original file while the recruiter is on the line."
-      : `${total} application${total === 1 ? "" : "s"} in your workspace`,
-    recall || !total
-      ? ""
-      : link("Capture opportunity", "capture", "primary", "plus"),
+      : filtered
+        ? `${result.total} matching application${result.total === 1 ? "" : "s"}`
+        : `${total} application${total === 1 ? "" : "s"} in your workspace`,
+    recall || (!total && !filtered) ? "" : actions,
   );
   let controls = recall
     ? ""
@@ -67,12 +102,11 @@ export function applications(result, filter, recall = false) {
       })
         .map(
           ([s, l]) =>
-            `<button class="tab ${filter.stage === s ? "selected" : ""}" data-act="filter-stage" data-stage="${s}" aria-pressed="${filter.stage === s}">${e(l)} <small>${s === "all" ? total : result.counts[s] || 0}</small></button>`,
+            `<button id="stage-${s}" class="tab ${filter.stage === s ? "selected" : ""}" data-act="filter-stage" data-stage="${s}" aria-pressed="${filter.stage === s}">${e(l)} <small>${s === "all" ? total : result.counts[s] || 0}</small></button>`,
         )
         .join("")}</div>`;
-  controls += `<div class="toolbar"><label class="search">${icon("recall")}<input id="workspace-search" type="search" aria-label="Search company, role or ID" value="${e(filter.q)}" placeholder="Search company, role or application ID"></label>${recall ? "" : `<label class="check"><input id="due" type="checkbox" ${filter.due ? "checked" : ""}>Next 4 days</label>`}<select id="sort" aria-label="Sort applications">${options({ updated: "Recently updated", company: "Company A–Z", applied: "Date submitted", next: "Next scheduled" }, filter.sort)}</select></div>`;
+  controls += `<div class="toolbar"><label class="search">${icon("recall")}<input id="workspace-search" maxlength="180" type="search" aria-label="Search company, role or ID" value="${e(filter.q)}" placeholder="Search company, role or application ID"></label>${recall ? "" : `<label class="check"><input id="due" type="checkbox" ${filter.due ? "checked" : ""}>Next 4 days</label>`}<select id="sort" aria-label="Sort applications">${options({ updated: "Recently updated", company: "Company A–Z", applied: "Date submitted", next: "Next scheduled" }, filter.sort)}</select></div>`;
   if (!result.items.length) {
-    const filtered = filter.q || filter.stage !== "all" || filter.due;
     const explanation = filtered
       ? "Try another company, role or stage."
       : recall
@@ -90,38 +124,45 @@ export function applications(result, filter, recall = false) {
         explanation,
         filtered
           ? button("Clear filters", "clear")
-          : link(
-              recall ? "Open workspace" : "Capture opportunity",
-              recall ? "applications" : "capture",
-              "primary",
-            ),
+          : recall
+            ? link("Open workspace", "applications", "primary")
+            : actions,
         recall ? "recall" : "workspace",
       )
     );
   }
   const body = recall
-    ? `<div class="results">${result.items.map((a) => `<a class="result" href="#record/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.role)}</strong><p>${e(a.company)} · #${e(a.code)}</p></div><div class="result-end"><b>${e(a.version)}</b><p>Submitted ${formatDay(a.submitted)}</p></div></a>`).join("")}</div>`
-    : `<div class="table-wrap"><table><thead><tr><th>Company / role</th><th>Stage</th><th>Submitted résumé</th><th>Next action</th><th>Updated</th></tr></thead><tbody>${result.items.map((a) => `<tr data-route="application/${e(a.id)}"><td><a class="company-cell" href="#application/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.company)}</strong><small>${e(a.role)}</small></div></a></td><td>${badge(a)}</td><td>${e(a.version || "—")}<small>#${e(a.code)}</small></td><td>${e(a.next_title || { draft: "Prepare materials", submitted: "Await response", screening: "Await screening update", interviewing: "Await next round", decision: "Await decision", result: "View outcome" }[a.stage])}${a.next_starts ? "<small>" + formatDay(a.next_starts) + " · " + formatTime(a.next_starts) + "</small>" : ""}</td><td>${formatDay(a.updated)}</td></tr>`).join("")}</tbody></table></div>`;
+    ? `<div class="results">${result.items.map((a) => `<a class="result" href="#${a.version ? "record" : "application"}/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.role)}</strong><p>${e(a.company)} · #${e(a.code)}</p></div><div class="result-end"><b>${e(a.version || "Résumé pending")}</b><p>Submitted ${formatDay(a.submitted)}</p></div></a>`).join("")}</div>`
+    : `<div class="table-wrap application-table"><table role="table" aria-label="Applications"><thead><tr><th>Company / role</th><th>Stage</th><th>Submitted résumé</th><th>Next action</th><th>Updated</th></tr></thead><tbody>${result.items.map((a) => `<tr data-route="application/${e(a.id)}"><td><a class="company-cell" href="#application/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.company)}</strong><small>${e(a.role)}</small></div></a></td><td>${badge(a)}</td><td class="file-cell">${e(a.version || (a.submitted ? "Résumé pending" : "—"))}<small>#${e(a.code)}</small></td><td class="next-action"><span class="mobile-next-label" aria-hidden="true">Next</span>${e(a.next_title || { draft: "Prepare materials", submitted: "Await response", screening: "Await screening update", interviewing: "Await next round", decision: "Await decision", result: "View outcome" }[a.stage])}${a.next_starts ? "<small>" + formatDay(a.next_starts) + " · " + formatTime(a.next_starts) + "</small>" : ""}</td><td>${formatDay(a.updated)}</td></tr>`).join("")}</tbody></table></div>`;
   return html + controls + body + pager(result);
 }
-export function library(versions, data, query) {
+export function library(versions, data, query, kind = "resume") {
   return (
     heading(
       "Résumé library",
-      `${data.total} saved version${data.total === 1 ? "" : "s"}`,
-      data.total || query
+      `${data.total} ${kind === "support" ? "supporting document" : kind === "all" ? "file" : "résumé version"}${data.total === 1 ? "" : "s"}`,
+      kind !== "support" && (data.total || query)
         ? button("Add résumé version", "upload", "primary")
         : "",
     ) +
+    `<label class="library-kind">File type <select id="library-kind">${options({ resume: "Résumés", support: "Supporting documents", all: "All files" }, kind)}</select></label>` +
     versionTools(data, query) +
     (versions.length
-      ? `<div class="version-grid">${versions.map((v) => `<section class="panel version"><div class="version-top"><span class="eyebrow">${v.filename ? "PDF version" : "Text version"}</span>${icon("resumes")}</div>${paper(v.label, v.content, v.filename)}<div class="version-foot"><small>Saved ${formatDay(v.created)}</small><div class="actions">${button("View version", "resume", "", idAttr(v.id))}${button("Delete", "delete-resume", "quiet", idAttr(v.id))}</div></div></section>`).join("")}</div>`
+      ? `<div class="version-grid">${versions.map((v) => `<section class="panel version"><div class="version-top"><span class="eyebrow">${v.kind === "support" ? "Supporting document" : v.filename ? "PDF version" : "Text version"}</span>${icon("resumes")}</div>${paper(v.label, v.content, v.filename)}<div class="version-foot"><small>Saved ${formatDay(v.created)}</small><div class="actions">${button("View version", "resume", "", idAttr(v.id))}${button("Delete", "delete-resume", "quiet", idAttr(v.id))}</div></div></section>`).join("")}</div>`
       : empty(
-          query ? "No matching versions" : "Add your first résumé version",
+          query
+            ? "No matching files"
+            : kind === "support"
+              ? "No supporting documents"
+              : "Add your first résumé version",
           query
             ? "Try another name."
-            : "Upload a PDF or save the résumé text. Give each version a name you’ll recognize.",
-          query ? "" : button("Add résumé version", "upload", "primary"),
+            : kind === "support"
+              ? "Attach a supporting document to a role to find it here."
+              : "Upload a PDF or save the résumé text. Give each version a name you’ll recognize.",
+          query || kind === "support"
+            ? ""
+            : button("Add résumé version", "upload", "primary"),
           "resumes",
         ))
   );
@@ -134,7 +175,7 @@ export function inbox(items) {
       items.length ? button("Add invitation", "invite", "primary") : "",
     ) +
     (items.length
-      ? `<div class="stack">${items.map((i) => `<section class="panel invitation"><div><span class="badge ${i.application_id ? "submitted" : "decision"}">${i.application_id ? "Linked" : "Needs a match"}</span><h2>${e(i.subject)}</h2><p class="muted">${e(i.sender)} · ${formatDay(i.created)}</p><details><summary>Read invitation</summary><p class="source-text">${e(i.body)}</p></details></div><div class="actions">${i.application_id ? link("Open #" + i.code, "application/" + i.application_id) : button("Match application", "match", "primary", idAttr(i.id))}${button("Remove", "remove-invite", "quiet", idAttr(i.id))}</div></section>`).join("")}</div>`
+      ? `<div class="stack">${items.map((i) => `<section class="panel invitation"><div><span class="badge ${i.application_id ? "submitted" : "decision"}">${!i.application_id ? "Needs a match" : !i.event_id ? "Linked · time pending" : i.event_status === "cancelled" ? "Linked · cancelled" : i.event_status === "completed" ? "Linked · completed" : "Linked · scheduled"}</span><h2>${e(i.subject)}</h2><p class="muted">${e(i.sender)} · ${formatDay(i.created)}</p><details><summary>Read invitation</summary><p class="source-text">${e(i.body)}</p></details></div><div class="actions">${inboxInvitationActions(i)}${button("Remove", "remove-invite", "quiet", idAttr(i.id))}</div></section>`).join("")}</div>`
       : empty(
           "No invitations yet",
           "Paste a recruiter’s message here to link the interview to the exact role.",
@@ -173,13 +214,13 @@ export function calendar(events, week) {
           .filter((ev) => ev.starts < end && ev.ends > day)
           .map(
             (ev) =>
-              `<a class="slot ${ev.kind}" href="#brief/${e(ev.application_id)}"><small>${formatTime(ev.starts)}</small><b>${e(ev.company)}</b><small>${e(ev.title)}</small></a>`,
+              `<a class="slot ${ev.kind}" href="#${ev.kind === "prep" && ev.has_packet ? "brief" : "application"}/${e(ev.application_id)}"><small>${formatTime(ev.starts)}</small><b>${e(ev.company)}</b><small>${e(ev.title)}</small></a>`,
           )
           .join("")}</section>`;
       })
       .join("")}</div>` +
     (active.length
-      ? `<div class="panel"><h2>This week</h2>${active.map((ev) => `<div class="line"><div><b>${e(ev.title)}</b><small>${e(ev.company)} · ${formatDay(ev.starts)} · ${formatTime(ev.starts)}</small></div><div class="actions">${link("Open file", "application/" + ev.application_id)}${button("Cancel event", "cancel-event", "quiet", idAttr(ev.id))}</div></div>`).join("")}</div>`
+      ? `<div class="panel"><h2>This week</h2>${active.map((ev) => `<div class="line"><div><b>${e(ev.title)}</b><small>${e(ev.company)} · ${formatDay(ev.starts)} · ${formatTime(ev.starts)}</small></div><div class="actions">${link("Open file", "application/" + ev.application_id)}${eventEditButton(ev, ev.application_id)}${button("Cancel event", "cancel-event", "quiet", idAttr(ev.id))}</div></div>`).join("")}</div>`
       : `<p class="notice">No interviews or preparation sessions scheduled this week.</p>`)
   );
 }

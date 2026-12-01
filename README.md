@@ -21,13 +21,17 @@ Open the URL printed by the server. Choose **Open local account**, enter a usern
 
 The local server binds to loopback. It stores account verifiers, hashed sessions and application data in SQLite, and uploaded PDFs in a private directory. Both survive a server restart. Set `APPLYSPACE_DATA_DIR` to choose the storage directory and `PORT` to change the port. The default `.applyspace-data/` is ignored by Git.
 
+## Access
+
+Use the account button to return to a persistent personal workspace, or choose **Continue as a guest** for an individual testing session. Guest access lasts up to seven days in that browser. Exiting removes the guest workspace. ApplySpace uses the hosted ChatGPT sign-in flow and local accounts when running on loopback. The site's sharing settings determine who can reach the sign-in page.
+
 ## Use the workspace
 
 1. Paste a public job link in Capture opportunity to import its description and available fields. Supported boards include Greenhouse, Lever, Ashby, SmartRecruiters and compatible Workday listings. Selected employer pages can supply structured job data. Review the employer, title, location and work arrangement before saving. If a listing is unavailable or unsupported, keep the source link and paste its text.
-2. Drop a résumé PDF into the role or use the file picker. The role keeps a copy in its file list and the résumé library makes the version available for reuse. You can also save résumé text and compare versions.
-3. After applying with the employer, confirm the submitted date and lock the packet. Quick Recall opens its original documents and note. Later edits stay in the working draft.
-4. Use the stage filters, company or role search, sort options and pagination to manage your applications. Record multiple interview rounds, an awaiting-decision stage and the final outcome.
-5. Paste an invitation into the interview inbox and match it to a submitted role. Schedule preparation, verify a source excerpt and edit the talking points. Export events as an iCalendar file to import into a calendar app.
+2. For an application you already sent, record the employer, role, date and stage. You can add the missing posting and confirm the actual résumé later. A repeated source link lets you open the earlier application or record a separate submission.
+3. Attach a résumé or a supporting document to the role. Preview PDFs and compare résumé versions from across the library. Review the document text before using it as evidence in the interview brief.
+4. After applying, lock the version you sent and your reason for choosing it. Quick Recall retrieves that snapshot. Search and filter the workspace to find a role or the next interview on desktop or mobile.
+5. Match an invitation to a role as soon as it arrives and schedule it when the time is known. Rescheduling preserves the invitation and interview round. On recording an outcome, review upcoming interviews and practice sessions. Export events as an iCalendar file.
 
 ## Server and hosting
 

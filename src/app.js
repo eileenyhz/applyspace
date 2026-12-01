@@ -1,6 +1,13 @@
 import {
+  appliedForm,
+  checkCaptureMatches,
+  postingSupplementForm,
+  readIntake,
+  showCaptureMatches,
+  writeIntake,
+} from "./intake.js";
+import {
   api,
-  apiPath,
   HttpError,
   e,
   icon,
@@ -12,13 +19,12 @@ import {
   stages,
   outcomes,
   options,
-  paper,
   formatDay,
   formatTime,
   localDay,
-  dateTimeLocal,
   safeURL,
 } from "./ui.js";
+import { eventForm, eventPolicyField } from "./interview.js";
 import {
   shell,
   signedOut,
@@ -34,25 +40,26 @@ import {
   extractCapture,
   overview,
   materials,
-  compare,
   angle,
   review,
   recallRecord,
   brief,
-  fileDownload,
 } from "./record.js";
+import {
+  documentCompare,
+  documentView,
+  mountDocumentTools,
+} from "./documents.js";
+import { persistAngle } from "./angle-note.js";
+import { listFilter, listHash } from "./list-state.js";
 
 const root = document.querySelector("#app"),
   modal = document.querySelector("#modal"),
   toast = document.querySelector("#toast");
-const filterDefaults = () => ({
-  q: "",
-  stage: "all",
-  due: false,
-  sort: "updated",
-  page: 1,
-});
-const filters = { applications: filterDefaults(), recall: filterDefaults() };
+const filters = {
+  applications: listFilter("applications"),
+  recall: listFilter("recall"),
+};
 let session,
   active,
   versions = [],
@@ -62,15 +69,20 @@ let session,
 let sequence = 0,
   searchTimer,
   toastTimer,
-  pickerSequence = 0,
-  compareLeft = "",
-  compareRight = "";
+  pickerSequence = 0;
 let pendingEvent = null;
+let conflictRecord = null;
+const libraryFilter = { q: "", page: 1, kind: "resume" };
 const versionFilter = { q: "", page: 1 };
 const route = () => {
-  const [view, id] = location.hash.slice(1).split("/");
-  return { view: view || "applications", id: id || "" };
+  const [path, query = ""] = location.hash.slice(1).split("?");
+  const [view, id] = path.split("/");
+  return { view: view || "applications", id: id || "", query };
 };
+function rememberList(view) {
+  const hash = listHash(view, filters[view]);
+  if (location.hash !== hash) history.replaceState(history.state, "", hash);
+}
 const go = (path) => {
   if (location.hash === "#" + path) render();
   else location.hash = path;
@@ -106,8 +118,9 @@ function showError(err, form) {
       const reload = document.createElement("button");
       reload.type = "button";
       reload.className = "text-link";
-      reload.dataset.act = "reload";
-      reload.textContent = "Reload record";
+      const isNote = host.dataset.form === "angle";
+      reload.dataset.act = isNote ? "resolve-note" : "reload";
+      reload.textContent = isNote ? "Review saved note" : "Reload record";
       node.append(" ", reload);
     }
   } else notify(message);
@@ -125,13 +138,30 @@ function setTitle(view) {
   };
   document.title = (names[view] || "Application file") + " · ApplySpace";
 }
-async function render({ preserveSearch = false } = {}) {
+async function render({ preserveSearch = false, focusControl = "" } = {}) {
   const ticket = ++sequence,
-    { view, id } = route();
+    { view, id, query } = route();
   const focusId = preserveSearch ? document.activeElement?.id : null;
   const hadSearch = ["workspace-search", "version-search"].includes(focusId),
     cursor = hadSearch ? document.activeElement.selectionStart : 0;
   try {
+    const noteForm = root.querySelector('form[data-form="angle"]');
+    if (noteForm) {
+      noteForm.elements.note.readOnly = true;
+      try {
+        await flushAngle(noteForm);
+      } catch (error) {
+        if (ticket !== sequence) return;
+        noteForm.elements.note.readOnly = false;
+        history.replaceState(
+          history.state,
+          "",
+          "#angle/" + encodeURIComponent(noteForm.dataset.angleId),
+        );
+        showError(error, noteForm);
+        return;
+      }
+    }
     session = await api("session");
     if (ticket !== sequence) return;
     if (!session.signedIn) {
@@ -141,24 +171,31 @@ async function render({ preserveSearch = false } = {}) {
     }
     let html;
     if (view === "applications" || view === "recall") {
-      const f = filters[view],
+      const f = (filters[view] = listFilter(view, query)),
         r = await api("applications", {
           params: {
             ...f,
             due: f.due ? "1" : "",
-            locked: view === "recall" ? "1" : "",
+            submitted: view === "recall" ? "1" : "",
           },
         });
       if (ticket !== sequence) return;
-      f.page = r.page;
+      if (f.page !== r.page) {
+        f.page = r.page;
+        rememberList(view);
+      }
       html = applications(r, f, view === "recall");
-    } else if (view === "capture" || view === "capture-review")
-      html = capture(captureDraft, view === "capture-review");
-    else if (view === "resumes") {
-      const data = await api("resumes", { params: versionFilter });
+    } else if (["capture", "capture-review", "log-applied"].includes(view)) {
+      captureDraft = readIntake(session.workspaceKey, view);
+      html =
+        view === "log-applied"
+          ? appliedForm(captureDraft || {})
+          : capture(captureDraft, view === "capture-review");
+    } else if (view === "resumes") {
+      const data = await api("resumes", { params: libraryFilter });
       if (ticket !== sequence) return;
       versions = data.items;
-      html = library(versions, data, versionFilter.q);
+      html = library(versions, data, libraryFilter.q, libraryFilter.kind);
     } else if (view === "inbox") {
       const data = await api("invitations");
       if (ticket !== sequence) return;
@@ -202,12 +239,12 @@ async function render({ preserveSearch = false } = {}) {
         application: () => overview(a),
         materials: () => materials(a, versions, v, versionFilter.q),
         angle: () => angle(a, versions),
-        compare: () => compare(a, versions, compareLeft, compareRight),
+        compare: () => documentCompare(a, versions),
         review: () => review(a, versions),
         record: () => recallRecord(a),
         brief: () => brief(a, session),
       };
-      html = views[view]();
+      html = await views[view]();
     } else
       html = heading(
         "Page not found",
@@ -216,6 +253,19 @@ async function render({ preserveSearch = false } = {}) {
       );
     if (ticket !== sequence) return;
     root.innerHTML = shell(html, view, session);
+    if (view === "capture-review" || view === "log-applied")
+      void checkCaptureMatches(
+        root.querySelector(
+          'form[data-form="capture-confirm"],form[data-form="log-applied"]',
+        ),
+        captureDraft?.source,
+      );
+    for (const a of root.querySelectorAll(
+      'a[href="#applications"], a[href="#recall"]',
+    )) {
+      const targetView = a.hash.slice(1);
+      a.hash = listHash(targetView, filters[targetView]);
+    }
     setTitle(view);
     if (hadSearch) {
       const input = document.getElementById(focusId);
@@ -223,6 +273,14 @@ async function render({ preserveSearch = false } = {}) {
         input.focus();
         input.setSelectionRange(cursor, cursor);
       }
+    } else if (focusControl) {
+      const control = document.getElementById(focusControl);
+      const fallback =
+        root.querySelector(".pager button:not(:disabled)") ||
+        document.getElementById("workspace-search");
+      (control && !control.disabled ? control : fallback)?.focus({
+        preventScroll: true,
+      });
     }
   } catch (err) {
     if (ticket !== sequence) return;
@@ -248,6 +306,20 @@ async function saveDraft(resumeId, note) {
     method: "POST",
     data: { resumeId, note, revision: active.revision },
   });
+}
+function flushAngle(form) {
+  return persistAngle(
+    form,
+    active,
+    (app, note) =>
+      api("applications/" + encodeURIComponent(app.id) + "/draft", {
+        method: "POST",
+        data: { resumeId: app.draft_resume, note, revision: app.revision },
+      }),
+    (updated) => {
+      if (active?.id === updated.id) active = { ...active, ...updated };
+    },
+  );
 }
 function uploadModal() {
   openModal(
@@ -279,7 +351,10 @@ async function attachRoleFile(zone, files) {
       throw new HttpError(400, "Choose a nonempty PDF up to 8 MB.");
     const body = new FormData();
     body.set("file", file);
+    const kind = section.querySelector('[name="role-file-kind"]').value;
+    body.set("kind", kind);
     if (
+      kind === "resume" &&
       !app.packet &&
       !app.draft_resume &&
       section.querySelector('[name="select-draft-file"]')?.checked
@@ -308,15 +383,22 @@ async function attachRoleFile(zone, files) {
 function stageModal() {
   openModal(
     "Update hiring stage",
-    `<form class="form" data-form="stage"><label>Stage<select name="stage" id="stage-select">${options(Object.fromEntries(Object.entries(stages).filter(([s]) => s !== "draft")), active.stage)}</select></label><label id="outcome" ${active.stage === "result" ? "" : "hidden"}>Outcome<select name="outcome">${options(outcomes, active.outcome)}</select></label>${submit("Save stage")}</form>`,
+    `<form class="form" data-form="stage"><label>Stage<select name="stage" id="stage-select">${options(Object.fromEntries(Object.entries(stages).filter(([s]) => s !== "draft")), active.stage)}</select></label><div id="outcome" ${active.stage === "result" ? "" : "hidden"}><label>Outcome<select name="outcome">${options(outcomes, active.outcome)}</select></label>${eventPolicyField(active)}</div>${submit("Save stage")}</form>`,
   );
 }
 function pointModal(p) {
   const sources = {
     personal: "Personal observation",
-    posting: active.packet.originalPosting
-      ? "Reviewed posting"
-      : "Saved posting",
+    ...(!active.packet.resume.content && active.resumeTranscript
+      ? { transcript: "Verified PDF text" }
+      : {}),
+    ...(active.packet.posting
+      ? {
+          posting: active.packet.originalPosting
+            ? "Reviewed posting"
+            : "Saved posting",
+        }
+      : {}),
     ...(active.packet.resume.content ? { resume: "Submitted résumé" } : {}),
     ...(active.packet.note ? { note: "Original note" } : {}),
   };
@@ -325,43 +407,48 @@ function pointModal(p) {
     `<form class="form" data-form="point" data-id="${e(p?.id || "")}">${p ? "" : `<label>Source<select name="source" id="point-origin">${options(sources, "personal")}</select></label><div id="point-reference" hidden><label>Exact source excerpt<textarea name="quote" maxlength="2500" rows="3"></textarea></label><details><summary>Read source</summary><p id="source-original" class="source-text"></p></details></div>`}<label>Your talking point<textarea name="text" rows="5" required maxlength="2500">${e(p?.text || "")}</textarea></label>${submit("Save talking point")}</form>`,
   );
 }
-function eventModal(app, kind, invite) {
-  pendingEvent = { app, kind, invite };
-  const soon = app.events?.find(
-    (ev) =>
-      ev.kind === "interview" &&
-      ev.status === "scheduled" &&
-      ev.starts > Date.now() + 3600000,
-  );
-  let start = Date.now() + 86400000;
-  if (kind === "prep" && soon)
-    start = Math.max(
-      Date.now() + 900000,
-      Math.min(start, soon.starts - 3600000),
-    );
+function eventModal(app, kind, invite = null, event = null) {
+  pendingEvent = { app, kind, invite, event };
   openModal(
-    kind === "prep" ? "Schedule prep" : "Add interview round",
-    `<form class="form" data-form="event"><p class="context">${e(app.company)} · ${e(app.role)} · #${e(app.code)}</p><label>${kind === "prep" ? "Session title" : "Interview round"}<input name="title" required maxlength="160" value="${e(invite?.subject || (kind === "prep" ? "Interview preparation" : ""))}" placeholder="e.g. Round 2 – Hiring manager"></label><div class="form-pair"><label>Start time<input type="datetime-local" required name="starts" value="${dateTimeLocal(start)}"></label><label>Minutes<input type="number" name="minutes" min="5" max="480" step="1" required value="30"></label></div><p class="muted">${e(Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>${kind === "interview" ? `<label>Contact<input name="contact" maxlength="160" value="${e(invite?.sender || "")}"></label><label class="check"><input type="checkbox" name="finalRound"> Final interview round</label>` : ""}<label>Notes <span class="muted">Optional</span><textarea name="note" maxlength="5000" rows="3"></textarea></label>${submit(kind === "prep" ? "Save prep session" : invite ? "Link invitation & save round" : "Save interview")}</form>`,
+    event
+      ? "Reschedule event"
+      : kind === "prep"
+        ? "Schedule prep"
+        : "Add interview round",
+    eventForm(app, kind, invite, event),
   );
 }
 let pickerKind = "prep",
   pickerInvite = null;
-async function pickerResults(query) {
+async function pickerResults(query, page = 1, focusControl = "") {
   const version = ++pickerSequence;
   const data = await api("applications", {
-    params: { q: query, locked: "1", limit: 25 },
+    params: { q: query, active: "1", page, limit: 10 },
   });
   const node = document.querySelector("#pick-results");
   if (!node || version !== pickerSequence) return;
-  const choices = data.items.filter((x) => x.stage !== "result");
+  const choices = data.items;
   node.innerHTML = choices.length
     ? choices
         .map(
           (x) =>
-            `<button type="button" class="pick" data-act="picked" data-id="${e(x.id)}"><strong>${e(x.company)} · ${e(x.role)}</strong><small>#${e(x.code)} · ${e(x.version)}</small></button>`,
+            `<button type="button" class="pick" data-act="picked" data-id="${e(x.id)}"><strong>${e(x.company)} · ${e(x.role)}</strong><small>#${e(x.code)} · ${e(x.version || "Résumé pending")}</small></button>`,
         )
         .join("")
-    : '<p class="notice">No matching active submissions. Lock an application first, or search for another role.</p>';
+    : '<p class="notice">No matching active submissions. Search for another role or record an application first.</p>';
+  if (data.pages > 1) {
+    node.insertAdjacentHTML(
+      "beforeend",
+      `<div class="pager"><span>Page ${data.page} of ${data.pages}</span><div>${button("Previous", "pick-page", "", 'id="pick-prev" data-page="' + (data.page - 1) + '" ' + (data.page === 1 ? "disabled" : ""))}${button("Next", "pick-page", "", 'id="pick-next" data-page="' + (data.page + 1) + '" ' + (data.page === data.pages ? "disabled" : ""))}</div></div>`,
+    );
+  }
+  if (focusControl) {
+    const control = document.getElementById(focusControl);
+    (control && !control.disabled
+      ? control
+      : node.querySelector(".pager button:not(:disabled)")
+    )?.focus();
+  }
 }
 async function picker(kind, invite = null) {
   pickerKind = kind;
@@ -392,6 +479,43 @@ async function act(target) {
     id = target.dataset.id,
     { view } = route();
   switch (name) {
+    case "guest-enter":
+      await api("guest", { method: "POST" });
+      history.replaceState(null, "", "#applications");
+      location.reload();
+      return;
+    case "guest-leave":
+      openModal(
+        "Exit your guest workspace?",
+        '<p>You’ll lose access to this temporary workspace and its files when you exit.</p><div class="actions">' +
+          button("Keep working", "close", "primary") +
+          button("Exit guest workspace", "guest-exit-confirm") +
+          "</div>",
+      );
+      return;
+    case "guest-exit-confirm":
+      await api("guest", { method: "DELETE" });
+      writeIntake(session.workspaceKey, "capture", null);
+      writeIntake(session.workspaceKey, "log-applied", null);
+      modal.close();
+      root.replaceChildren();
+      history.replaceState(null, "", location.pathname + location.search);
+      location.reload();
+      return;
+    case "discard-intake":
+      writeIntake(session.workspaceKey, view, null);
+      captureDraft = null;
+      await render();
+      return;
+    case "supplement-posting":
+      openModal("Add saved posting", postingSupplementForm(active));
+      return;
+    case "read-supplemental":
+      openModal(
+        "Job description added after confirmation",
+        `<p class="source-text">${e(active.posting)}</p>${safeURL(active.source) ? '<a class="btn" target="_blank" rel="noreferrer" href="' + e(safeURL(active.source)) + '">Open source</a>' : "<p>" + e(active.source) + "</p>"}`,
+      );
+      return;
     case "close":
       modal.close();
       return;
@@ -402,18 +526,30 @@ async function act(target) {
     case "filter-stage":
       filters.applications.stage = target.dataset.stage;
       filters.applications.page = 1;
-      await render();
+      rememberList(view);
+      await render({ focusControl: target.id });
       return;
     case "clear":
-      filters[view] = filterDefaults();
-      await render();
+      filters[view] = listFilter(view);
+      rememberList(view);
+      await render({ focusControl: "workspace-search" });
       return;
     case "page":
       filters[view].page = Number(target.dataset.page);
-      await render();
+      rememberList(view);
+      await render({ focusControl: target.id });
+      return;
+    case "pick-page":
+      await pickerResults(
+        document.getElementById("app-picker").value,
+        Number(target.dataset.page),
+        target.id,
+      );
       return;
     case "version-page":
-      versionFilter.page = Number(target.dataset.page);
+      (view === "resumes" ? libraryFilter : versionFilter).page = Number(
+        target.dataset.page,
+      );
       await render();
       return;
     case "upload":
@@ -450,22 +586,63 @@ async function act(target) {
       await render();
       return;
     case "resume": {
-      const v = versions.find((x) => x.id === id);
-      if (v)
-        openModal(
-          "Résumé version",
-          paper(v.label, v.content, v.filename) + fileDownload(v),
-        );
+      const v = await api("resumes/" + encodeURIComponent(id));
+      openModal(
+        v.kind === "support" ? "Supporting document" : "Résumé version",
+        documentView(v),
+      );
       return;
     }
     case "submitted-resume": {
       const v = active.packet.resume;
       openModal(
         "Submitted résumé",
-        paper(v.label, v.content, v.filename) + fileDownload(v),
+        documentView(
+          { ...v, content: v.content || active.resumeTranscript || "" },
+          {
+            locked: true,
+            transcribedLater: !!(!v.content && active.resumeTranscript),
+          },
+        ),
       );
       return;
     }
+    case "resolve-note": {
+      const current = await api(
+        "applications/" + encodeURIComponent(active.id),
+      );
+      const form = root.querySelector('form[data-form="angle"]');
+      if (!form || form.dataset.angleId !== current.id) return;
+      const oldNote = form.elements.note.value;
+      conflictRecord = current;
+      openModal(
+        "Review the saved note",
+        '<div class="stack"><section><h3>Your unsaved note</h3><p class="source-text">' +
+          e(oldNote) +
+          '</p></section><section><h3>Latest saved note</h3><p class="source-text">' +
+          e(current.draft_note || "No note") +
+          '</p></section><div class="actions">' +
+          button("Save my note", "keep-note", "primary") +
+          button("Use saved note", "discard-note") +
+          "</div></div>",
+      );
+      return;
+    }
+    case "keep-note":
+      if (!conflictRecord || conflictRecord.id !== active.id) return;
+      active = conflictRecord;
+      await flushAngle(root.querySelector('form[data-form="angle"]'));
+      modal.close();
+      await render();
+      return;
+    case "discard-note":
+      if (!conflictRecord || conflictRecord.id !== active.id) return;
+      active = conflictRecord;
+      root.querySelector('form[data-form="angle"]').elements.note.value =
+        active.draft_note || "";
+      modal.close();
+      await render();
+      return;
     case "delete-resume":
       openModal(
         "Delete this résumé version?",
@@ -523,6 +700,49 @@ async function act(target) {
     case "picked":
       eventModal(await api("applications/" + id), pickerKind, pickerInvite);
       return;
+    case "link-invite-only": {
+      const { app, invite } = pendingEvent;
+      await api("invitations/" + invite.id, {
+        method: "PATCH",
+        data: { applicationId: app.id },
+      });
+      modal.close();
+      await render();
+      notify("Invitation linked · time pending");
+      return;
+    }
+    case "schedule-invite": {
+      const appId =
+        target.dataset.app ||
+        invitations.find((i) => i.id === id)?.application_id;
+      if (!appId) {
+        await render();
+        return;
+      }
+      const app = await api("applications/" + encodeURIComponent(appId));
+      const invite = app.invitations.find((i) => i.id === id);
+      if (!invite || invite.event_id) {
+        await render();
+        notify("This invitation has changed.");
+        return;
+      }
+      eventModal(app, "interview", invite);
+      return;
+    }
+    case "reschedule": {
+      const app = await api(
+        "applications/" + encodeURIComponent(target.dataset.app),
+      );
+      const event = app.events.find((ev) => ev.id === id);
+      if (!event || event.status !== "scheduled") {
+        await render();
+        notify("This event is no longer scheduled.");
+        return;
+      }
+      const invite = app.invitations.find((i) => i.event_id === id);
+      eventModal(app, event.kind, invite, event);
+      return;
+    }
     case "remove-invite":
       openModal(
         "Remove invitation?",
@@ -567,7 +787,7 @@ async function act(target) {
       const p = pointBy(id);
       openModal(
         "Source excerpt",
-        `<span class="eyebrow">#${e(active.code)} · ${e(p.source === "posting" && active.packet.originalPosting ? "Reviewed posting" : p.source)}</span><p class="quote">${e(p.quote)}</p><div class="actions">${p.source === "resume" ? button("Open submitted résumé", "submitted-resume") : p.source === "posting" ? button(active.packet.originalPosting ? "Read reviewed posting" : "Read saved posting", "posting") : ""}</div>`,
+        `<span class="eyebrow">#${e(active.code)} · ${e(p.source === "posting" && active.packet.originalPosting ? "Reviewed posting" : p.source === "transcript" ? "Verified PDF text" : p.source)}</span><p class="quote">${e(p.quote)}</p><div class="actions">${["resume", "transcript"].includes(p.source) ? button("Open submitted résumé", "submitted-resume") : p.source === "posting" ? button(active.packet.originalPosting ? "Read reviewed posting" : "Read saved posting", "posting") : ""}</div>`,
       );
       return;
     }
@@ -600,6 +820,14 @@ async function submitted(form) {
   const fd = new FormData(form),
     data = Object.fromEntries(fd);
   switch (form.dataset.form) {
+    case "supplement-posting":
+      await api("applications/" + active.id + "/posting", {
+        method: "POST",
+        data: { ...data, revision: active.revision },
+      });
+      modal.close();
+      await render();
+      return;
     case "import-job": {
       const progress = form.querySelector('[role="status"]');
       const raw = data.url.trim();
@@ -615,11 +843,15 @@ async function submitted(form) {
           ...imported,
           originalPosting: imported.posting,
         });
+        writeIntake(session.workspaceKey, "capture", captureDraft);
         go("capture-review");
       } catch (error) {
         const manual = document.querySelector('form[data-form="capture"]');
-        if (form.isConnected && manual && !manual.elements.source.value)
+        if (form.isConnected && manual && !manual.elements.source.value) {
           manual.elements.source.value = url;
+          captureDraft = { ...captureDraft, source: url, importUrl: url };
+          writeIntake(session.workspaceKey, "capture", captureDraft);
+        }
         throw error;
       } finally {
         progress.textContent = "";
@@ -628,21 +860,53 @@ async function submitted(form) {
     }
     case "capture":
       captureDraft = extractCapture({ ...captureDraft, ...data });
+      writeIntake(session.workspaceKey, "capture", captureDraft);
       go("capture-review");
       return;
-    case "capture-confirm": {
+    case "capture-confirm":
+    case "log-applied": {
+      const logged = form.dataset.form === "log-applied";
+      const captureView = logged ? "log-applied" : "capture";
+      const choice = form.elements.allowDuplicate;
+      if (choice && !choice.checked) {
+        choice.focus();
+        notify("Open the existing role or confirm a separate application.");
+        return;
+      }
+      const account = session.workspaceKey;
+      const pending = {
+        ...captureDraft,
+        ...data,
+        requestId: captureDraft?.requestId || crypto.randomUUID(),
+        alreadyApplied: logged,
+      };
+      delete pending.allowDuplicate;
+      writeIntake(account, captureView, pending);
+      captureDraft = pending;
       const a = await api("applications", {
         method: "POST",
-        data: { ...captureDraft, ...data },
+        data: { ...pending, allowDuplicate: choice?.checked === true },
       });
+      if (a.duplicate) {
+        if (form.isConnected) {
+          showCaptureMatches(form, a.matches);
+          form.elements.allowDuplicate?.focus();
+        }
+        return;
+      }
+      writeIntake(account, captureView, null);
+      if (!form.isConnected || account !== session.workspaceKey) return;
       captureDraft = null;
-      go("materials/" + a.id);
+      go((logged ? "application/" : "materials/") + a.id);
       return;
     }
     case "upload": {
       const origin = route();
       const v = await api("resumes", { method: "POST", data: fd });
-      Object.assign(versionFilter, { q: "", page: 1 });
+      Object.assign(origin.view === "resumes" ? libraryFilter : versionFilter, {
+        q: "",
+        page: 1,
+      });
       modal.close();
       if (
         origin.view === "materials" &&
@@ -656,7 +920,7 @@ async function submitted(form) {
       return;
     }
     case "angle":
-      await saveDraft(active.draft_resume, data.note);
+      await flushAngle(form);
       go("review/" + active.id);
       return;
     case "lock":
@@ -672,6 +936,9 @@ async function submitted(form) {
       go("record/" + active.id);
       return;
     case "stage":
+      if (data.eventPolicy === "custom")
+        data.keepEventIds = fd.getAll("keepEventIds");
+      else delete data.keepEventIds;
       await api("applications/" + active.id + "/stage", {
         method: "POST",
         data: { ...data, revision: active.revision },
@@ -693,26 +960,44 @@ async function submitted(form) {
       await render();
       return;
     case "event": {
-      const { app, kind, invite } = pendingEvent;
-      const starts = +new Date(data.starts);
-      await api("applications/" + app.id + "/events", {
-        method: "POST",
-        data: {
-          ...data,
-          kind,
-          starts,
-          minutes: Number(data.minutes),
-          finalRound: fd.has("finalRound"),
-          inviteId: invite?.id,
-        },
-      });
+      const { app, kind, invite, event } = pendingEvent;
+      const starts = +new Date(data.starts),
+        minutes = Number(data.minutes);
+      if (event) {
+        await api("events/" + event.id, {
+          method: "PATCH",
+          data: {
+            starts,
+            minutes,
+            previousStarts: event.starts,
+            previousEnds: event.ends,
+          },
+        });
+      } else {
+        await api("applications/" + app.id + "/events", {
+          method: "POST",
+          data: {
+            ...data,
+            kind,
+            starts,
+            minutes,
+            finalRound: fd.has("finalRound"),
+            inviteId: invite?.id,
+          },
+        });
+      }
       modal.close();
       notify(
-        kind === "prep"
-          ? "Prep session saved"
-          : "Interview linked to " + app.company,
+        event
+          ? "Event rescheduled"
+          : kind === "prep"
+            ? "Prep session saved"
+            : "Interview linked to " + app.company,
       );
-      if (kind === "prep") {
+      if (
+        (event && route().view === "calendar") ||
+        (!event && kind === "prep")
+      ) {
         week = monday(starts);
         go("calendar");
       } else go("application/" + app.id);
@@ -740,11 +1025,6 @@ document.addEventListener("click", async (ev) => {
     document.querySelector("#main")?.focus();
     return;
   }
-  if (
-    linkEl?.getAttribute("href") === "#capture" &&
-    route().view !== "capture-review"
-  )
-    captureDraft = null;
   const target = ev.target.closest("[data-act]");
   if (!target) {
     const row = ev.target.closest("tr[data-route]");
@@ -781,20 +1061,39 @@ document.addEventListener("submit", async (ev) => {
 });
 document.addEventListener("input", (ev) => {
   const field = ev.target;
-  if (captureDraft && field.form?.dataset.form === "capture-confirm")
-    captureDraft[field.name] = field.value;
+  const intakeForm = field.form?.dataset.form;
+  if (
+    ["capture", "capture-confirm", "import-job", "log-applied"].includes(
+      intakeForm,
+    ) &&
+    field.name &&
+    field.name !== "allowDuplicate"
+  ) {
+    captureDraft = {
+      ...captureDraft,
+      [intakeForm === "import-job" ? "importUrl" : field.name]: field.value,
+    };
+    writeIntake(session.workspaceKey, route().view, captureDraft);
+    if (intakeForm === "log-applied" && field.name === "source") {
+      const host = field.form.querySelector("[data-intake-matches]");
+      host.dataset.source = "";
+      showCaptureMatches(field.form, []);
+    }
+  }
   if (ev.target.id === "workspace-search") {
     const f = filters[route().view];
     if (!f) return;
     f.q = ev.target.value;
     f.page = 1;
+    rememberList(route().view);
     sequence++;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => render({ preserveSearch: true }), 180);
   }
   if (ev.target.id === "version-search") {
-    versionFilter.q = ev.target.value;
-    versionFilter.page = 1;
+    const filter = route().view === "resumes" ? libraryFilter : versionFilter;
+    filter.q = ev.target.value;
+    filter.page = 1;
     sequence++;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => render({ preserveSearch: true }), 180);
@@ -805,6 +1104,13 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("change", (ev) => {
   const el = ev.target,
     { view } = route();
+  if (el.form?.dataset.form === "log-applied" && el.name === "source")
+    void checkCaptureMatches(el.form, el.value);
+  if (el.id === "intake-stage") {
+    const outcome = document.getElementById("intake-outcome");
+    outcome.hidden = el.value !== "result";
+    outcome.querySelector("select").disabled = outcome.hidden;
+  }
   if (el.matches("[data-role-file]")) {
     attachRoleFile(el.closest(".pdf-drop"), Array.from(el.files));
     return;
@@ -814,19 +1120,38 @@ document.addEventListener("change", (ev) => {
     if (el.id === "sort") f.sort = el.value;
     else f.due = el.checked;
     f.page = 1;
-    render();
+    rememberList(view);
+    render({ focusControl: el.id });
   }
-  if (el.dataset.compare) {
-    const sels = [...document.querySelectorAll("[data-compare]")];
-    compareLeft = sels[0].value;
-    compareRight = sels[1].value;
-    if (compareLeft === compareRight) {
-      const other = versions.find((x) => x.id !== el.value)?.id;
-      if (el.dataset.compare === "left") compareRight = other;
-      else compareLeft = other;
+  if (el.id === "library-kind") {
+    Object.assign(libraryFilter, { kind: el.value, q: "", page: 1 });
+    render({ focusControl: el.id });
+    return;
+  }
+  if (el.name === "role-file-kind") {
+    const select = el
+      .closest("[data-files-for]")
+      .querySelector('[name="select-draft-file"]');
+    if (select) {
+      select.disabled = el.value === "support";
+      if (el.value === "support") select.checked = false;
+      el.dataset.chosen = "1";
     }
-    render();
   }
+  if (el.name === "select-draft-file" && !el.checked) {
+    const kind = el
+      .closest("[data-files-for]")
+      .querySelector('[name="role-file-kind"]');
+    if (!kind.dataset.chosen) kind.value = "support";
+  }
+  if (el.name === "select-draft-file" && el.checked) {
+    el
+      .closest("[data-files-for]")
+      .querySelector('[name="role-file-kind"]').value = "resume";
+  }
+  if (el.name === "eventPolicy")
+    document.querySelector("#event-policy-details").hidden =
+      el.value !== "custom";
   if (el.id === "stage-select")
     document.querySelector("#outcome").hidden = el.value !== "result";
   if (el.id === "point-origin") {
@@ -836,9 +1161,29 @@ document.addEventListener("change", (ev) => {
     document.querySelector("#source-original").textContent =
       {
         resume: active.packet.resume.content,
+        transcript: active.resumeTranscript || "",
         posting: active.packet.posting,
         note: active.packet.note,
       }[el.value] || "";
+  }
+});
+mountDocumentTools({
+  onChoose: async (id) => {
+    await saveDraft(id, active.draft_note);
+    go("angle/" + active.id);
+  },
+  onChanged: async (kind) => {
+    if (kind === "transcript" && route().view === "compare") return;
+    if (kind === "kind" && modal.open) modal.close();
+    await render();
+  },
+  onError: showError,
+});
+window.addEventListener("beforeunload", (event) => {
+  const form = root.querySelector('form[data-form="angle"]');
+  if (form && form.elements.note.value.trim() !== (active?.draft_note || "")) {
+    event.preventDefault();
+    event.returnValue = "";
   }
 });
 document.addEventListener("dragstart", (ev) => {

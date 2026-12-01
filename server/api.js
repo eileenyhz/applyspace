@@ -26,26 +26,58 @@ import {
 } from "./resumes.js";
 import { addEvent, changeEvent, listEvents } from "./events.js";
 import { addPoint, editPoint, generate } from "./briefs.js";
-import { listInvites, addInvite, removeInvite, calendarFile } from "./inbox.js";
+import {
+  listInvites,
+  addInvite,
+  linkInvite,
+  removeInvite,
+  calendarFile,
+} from "./inbox.js";
 import { importJob } from "./job-import.js";
 import { attachRoleFile, removeRoleFile } from "./role-files.js";
+import { findCaptureMatches, supplementPosting } from "./intake.js";
+import {
+  confirmTranscript,
+  changeDocumentKind,
+  extractPdfText,
+} from "./documents.js";
+import {
+  startGuest,
+  endGuest,
+  guestIdentity,
+  guardGuestWrite,
+} from "./guest.js";
 
 const hostedAuth = {
   signIn: "/signin-with-chatgpt?return_to=%2F",
   signOut: "/signout-with-chatgpt?return_to=%2F",
   local: false,
 };
-export async function handleApi(req, env, actor, auth = hostedAuth) {
+export async function handleApi(req, env, account, auth = hostedAuth) {
   try {
     const url = new URL(req.url),
       path = url.pathname.split("/").slice(2),
       [resource, id, op] = path;
     const method = req.method;
+    if (resource === "guest" && path.length === 1) {
+      if (!["POST", "DELETE"].includes(method)) missing();
+      sameOriginWrite(req);
+      if (!env.DB || !env.BUCKET)
+        reject(503, "Guest access is temporarily unavailable.");
+      if (method === "POST") return await startGuest(req, env, auth, account);
+      if (account) reject(409, "You are signed in to a personal workspace.");
+      return await endGuest(req, env, auth);
+    }
+    const actor = account || (env.DB ? await guestIdentity(req, env) : null);
+    const guest = !account && !!actor;
     if (resource === "session" && path.length === 1 && method === "GET") {
       return json({
         signedIn: !!actor,
+        guest,
+        guestAvailable: !!(env.DB && env.BUCKET),
+        workspaceKey: actor?.id || null,
         profile: actor ? { name: actor.name, email: actor.email } : null,
-        aiEnabled: !!env.OPENAI_API_KEY,
+        aiEnabled: !guest && !!env.OPENAI_API_KEY,
         ...auth,
       });
     }
@@ -58,21 +90,29 @@ export async function handleApi(req, env, actor, auth = hostedAuth) {
       owner: actor.id,
       db: env.DB,
       bucket: env.BUCKET,
-      key: env.OPENAI_API_KEY,
+      key: guest ? undefined : env.OPENAI_API_KEY,
       aiModel: env.OPENAI_MODEL,
     };
+    if (guest && !["GET", "HEAD"].includes(method))
+      await guardGuestWrite(ctx, resource, op, method);
     if (resource === "import-job" && path.length === 1 && method === "POST")
       return json(await importJob(await readJson(req)));
+    if (resource === "capture-matches" && path.length === 1 && method === "GET")
+      return await findCaptureMatches(ctx, url.searchParams);
     if (resource === "calendar.ics" && path.length === 1 && method === "GET")
       return await calendarFile(ctx, url.searchParams);
     if (resource === "invitations") {
       if (path.length === 1 && method === "GET") return await listInvites(ctx);
       if (path.length === 1 && method === "POST")
         return await addInvite(ctx, await readJson(req));
+      if (path.length === 2 && method === "PATCH")
+        return await linkInvite(ctx, id, await readJson(req));
       if (path.length === 2 && method === "DELETE")
         return await removeInvite(ctx, id);
     }
     if (resource === "applications") {
+      if (id && op === "posting" && path.length === 3 && method === "POST")
+        return await supplementPosting(ctx, id, await readJson(req));
       if (id && op === "files") {
         if (path.length === 3 && method === "POST")
           return await attachRoleFile(ctx, id, req);
@@ -114,7 +154,17 @@ export async function handleApi(req, env, actor, auth = hostedAuth) {
       if (path.length === 2 && method === "DELETE")
         return await deleteResume(ctx, id);
       if (path.length === 3 && op === "file" && method === "GET")
-        return await downloadResume(ctx, id);
+        return await downloadResume(
+          ctx,
+          id,
+          url.searchParams.get("preview") === "1",
+        );
+      if (path.length === 3 && op === "transcript" && method === "PATCH")
+        return await confirmTranscript(ctx, id, await readJson(req));
+      if (path.length === 3 && op === "kind" && method === "PATCH")
+        return await changeDocumentKind(ctx, id, await readJson(req));
+      if (path.length === 3 && op === "extract" && method === "POST")
+        return await extractPdfText(ctx, id);
     }
     if (resource === "events") {
       if (path.length === 1 && method === "GET")

@@ -4,26 +4,34 @@ All routes share the application’s origin. Hosted requests use the identity ve
 
 | Method and path | Request / result |
 | --- | --- |
-| `GET /api/session` | Sign-in state, display profile, account URLs and AI availability. Safe when signed out. |
-| `GET /api/applications` | `q`, `stage`, `sort=updated/company/applied/next`, `locked=1`, `due=1`, `page`, `limit`. Returns rows, stage counts, total and page information. |
+| `GET /api/session` | Sign-in state, an account-scoped workspace identifier for recovering drafts, display profile, account URLs and AI availability. Safe when signed out. |
+| `POST /api/guest`, `DELETE /api/guest` | Start an isolated guest workspace in this browser or exit it and remove guest records. Guest access does not enable model drafting. |
+| `GET /api/applications` | `q`, `stage`, `sort=updated/company/applied/next`, `locked=1`, `submitted=1`, `active=1`, `due=1`, `page`, `limit`. Returns rows, stage counts, total and page information. |
 | `POST /api/import-job` | Submit `{url}` for a single supported public listing. Returns `source, company, role, location, workMode, posting` for editable review. A true `companyInferred` flags an employer name suggested from the board identifier. A separate application save confirms the capture. |
-| `POST /api/applications` | `company, role, posting, source, location, workMode`. For an edited import, `originalPosting` keeps the original source text alongside the reviewed job description. An optional UUID v4 `requestId` makes a retried capture idempotent. Creates a draft and a unique application code. |
+| `GET /api/capture-matches?source=…` | Find the visitor’s existing applications for the same posting URL. |
+| `POST /api/applications` | `company, role, posting, source, location, workMode`. For an edited import, `originalPosting` keeps the original source text alongside the reviewed job description. An optional UUID v4 `requestId` makes a retried capture idempotent. Use `alreadyApplied: true` with the recorded `applied` date to log a previously submitted role with incomplete materials. A duplicate source returns existing matches unless the user explicitly chooses a separate application. |
+| `POST /api/applications/:id/posting` | Add missing posting text to a previously logged role. |
 | `GET /api/applications/:id` | Full application, locked packet, role files, interview and prep events, and talking points. |
 | `POST /api/applications/:id/files` | Multipart PDF `file` (up to 8 MiB) and optional `label`. To also select it for an unlocked draft, include `selectDraft=1` and its current `revision`. Repeating the same bytes for that role returns the existing version. |
 | `DELETE /api/applications/:id/files/:resumeId` | Unlinks the file from this role. The library version and any locked submission keep their originals. |
 | `POST /api/applications/:id/draft` | `revision, resumeId, note`. Selects an owned résumé and saves the working note. |
 | `POST /api/applications/:id/lock` | `revision, confirm: true, applied: YYYY-MM-DD`. Takes the snapshot server-side and marks the role submitted. |
-| `POST /api/applications/:id/stage` | `revision, stage, outcome`. Stages after draft are submitted, screening, interviewing, decision and result. A result needs offer, rejected or withdrawn. |
+| `POST /api/applications/:id/stage` | `revision, stage, outcome`. Stages after draft are submitted, screening, interviewing, decision and result. A result needs offer, rejected or withdrawn. When future events remain, submit `eventPolicy` of `keep`, `cancel` or `custom`. For `custom`, `keepEventIds` is the selected subset. |
 | `DELETE /api/applications/:id` | `revision, code`. Removes the confirmed record and associated events, linked invitations and notes. The résumé library remains. |
-| `GET /api/resumes` | Page of immutable version records. Supports `q, page, limit`. |
+| `GET /api/resumes` | Page of immutable version records. Supports `q, page, limit, kind`. The default list contains résumé candidates. |
 | `GET /api/resumes/:id` | One owned version with its saved text and file metadata. |
 | `POST /api/resumes` | Multipart `label, content, file`. Include résumé text, a PDF of up to 8 MiB, or both. |
 | `GET /api/resumes/:id/file` | Authenticated PDF download with the original filename. The object storage key stays server-side. |
+| `GET /api/resumes/:id/file?preview=1` | Authenticated inline PDF preview. |
+| `POST /api/resumes/:id/extract` | Returns text from the uploaded PDF for the user to review. |
+| `PATCH /api/resumes/:id/transcript` | Confirm reviewed document text with `content` and `confirmed: true`. |
+| `PATCH /api/resumes/:id/kind` | Set an eligible document to résumé (`resume`) or supporting material (`support`). |
 | `DELETE /api/resumes/:id` | Removes a version and its file when no draft, locked packet or role file references it. |
 | `GET /api/invitations`, `POST /api/invitations` | List messages or capture `sender, subject, body`. Pending messages can be matched to a submitted role. |
+| `PATCH /api/invitations/:id` | `applicationId` links an invitation to a submitted application without creating an event. |
 | `DELETE /api/invitations/:id` | Removes a saved message. Its previously scheduled event remains on the calendar. |
 | `POST /api/applications/:id/events` | `kind, title, starts, minutes, contact, note, finalRound, inviteId`. Times are epoch milliseconds. `kind` is interview or prep. A linked invitation and new event are saved in the same transaction. |
-| `PATCH /api/events/:id` | `status` is completed or cancelled. Completing the last scheduled final interview can advance the application to awaiting decision. |
+| `PATCH /api/events/:id` | `status` is completed or cancelled. Completing the last scheduled final interview can advance the application to awaiting decision. Move a scheduled event using `starts, minutes, previousStarts, previousEnds` so that the round and linked invitation keep their IDs. |
 | `GET /api/events?from=…&to=…` | Calendar window in epoch milliseconds, up to 100 days. |
 | `GET /api/calendar.ics` | Downloadable calendar of upcoming and recent events in UTC. Use with calendar clients that support iCalendar import. |
 | `POST /api/applications/:id/points` | `text, source, quote`. Sources are personal, resume, posting or note. A cited quote must exactly match the immutable source. |

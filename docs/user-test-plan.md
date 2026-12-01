@@ -1,6 +1,6 @@
 # Three-participant usability test
 
-Recruit three students who are currently applying to internships or new-grad roles. Give each tester their own access to the site or run a moderated session with a new local account. Each account begins with an empty workspace. Use fictional posting text and a synthetic résumé supplied by the moderator. Ask for permission before recording.
+Recruit three students who are currently applying to internships or new-grad roles. Give each tester access to the site and have them choose their own account or browser guest session. For on-site testing on a shared computer, exit the guest session between participants. Each account begins with an empty workspace. Use fictional posting text and a synthetic résumé supplied by the moderator. Ask for permission before recording.
 
 | Task | Participant prompt | Moderator records |
 | --- | --- | --- |

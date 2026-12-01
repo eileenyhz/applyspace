@@ -30,14 +30,18 @@ export function capture(draft, review) {
         "Review the captured role",
         "Confirm the details before saving this role.",
       ) +
-      `<div class="split"><form class="panel form" id="capture-confirm" data-form="capture-confirm"><div class="eyebrow">Application file</div><label>Company<input name="company" required maxlength="100" value="${e(draft.company)}" ${draft.companyInferred ? 'aria-describedby="company-hint"' : ""}></label>${draft.companyInferred ? '<small id="company-hint">Company name comes from the job board. Check the spelling against the posting.</small>' : ""}<label>Role<input name="role" required maxlength="150" value="${e(draft.role)}"></label><label>Location<input name="location" maxlength="180" value="${e(draft.location)}"></label><label>Work arrangement<select name="workMode">${options(Object.fromEntries(modes.map((m) => [m, m])), draft.workMode)}</select></label><p class="notice check-note">Choose “Unspecified” if the posting leaves the work arrangement open.</p>${submit("Save opportunity")}</form><section class="panel original"><span class="eyebrow">${draft.originalPosting ? "Imported posting" : "Saved posting"}</span><h2>Job description</h2><p class="file-name">${safeURL(draft.source) ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(safeURL(draft.source)) + '">Open original source</a>' : e(draft.source || "Pasted posting")}</p><label class="field-label">Posting text<textarea name="posting" form="capture-confirm" required maxlength="24000" rows="14">${e(draft.posting)}</textarea></label>${draft.originalPosting ? '<details><summary>Original imported posting</summary><p class="source-text">' + e(draft.originalPosting) + "</p></details>" : ""}</section></div>`
+      `<div class="split"><form class="panel form" id="capture-confirm" data-form="capture-confirm"><div class="eyebrow">Application file</div><label>Company<input name="company" required maxlength="100" value="${e(draft.company)}" ${draft.companyInferred ? 'aria-describedby="company-hint"' : ""}></label>${draft.companyInferred ? '<small id="company-hint">Company name comes from the job board. Check the spelling against the posting.</small>' : ""}<label>Role<input name="role" required maxlength="150" value="${e(draft.role)}"></label><label>Location<input name="location" maxlength="180" value="${e(draft.location)}"></label><label>Work arrangement<select name="workMode">${options(Object.fromEntries(modes.map((m) => [m, m])), draft.workMode)}</select></label><p class="notice check-note">Choose “Unspecified” if the posting leaves the work arrangement open.</p><div data-intake-matches></div>${submit("Save opportunity")}</form><section class="panel original"><span class="eyebrow">${draft.originalPosting ? "Imported posting" : "Saved posting"}</span><h2>Job description</h2><p class="file-name">${safeURL(draft.source) ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(safeURL(draft.source)) + '">Open original source</a>' : e(draft.source || "Pasted posting")}</p><label class="field-label">Posting text<textarea name="posting" form="capture-confirm" required maxlength="24000" rows="14">${e(draft.posting)}</textarea></label>${draft.originalPosting ? '<details><summary>Original imported posting</summary><p class="source-text">' + e(draft.originalPosting) + "</p></details>" : ""}</section></div>`
     );
   }
   const v = draft || {};
   return (
     back("applications", "Workspace") +
-    heading("Capture opportunity", "Save the posting as it reads today.") +
-    `<div class="split"><div class="stack"><form class="panel form import-panel" data-form="import-job"><label>Job posting URL<input name="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" required maxlength="1200" placeholder="https://…" value="${e(safeURL(v.source))}"></label><div class="actions">${submit("Import from link")}<span role="status" class="muted"></span></div></form><form class="panel form" data-form="capture"><h2>Enter manually</h2><label>Job posting<textarea name="posting" rows="8" required maxlength="24000" placeholder="Paste the job description">${e(v.posting)}</textarea></label><label>Source link or name<input name="source" ${v.originalPosting ? "readonly" : ""} maxlength="1200" value="${e(v.source)}" placeholder="Company careers page"></label><div class="form-pair"><label>Company<input name="company" maxlength="100" value="${e(v.company)}"></label><label>Role<input name="role" maxlength="150" value="${e(v.role)}"></label></div>${submit("Review details")}</form></div><aside class="panel soft"><span class="eyebrow">Application folder</span><div class="folder-art" aria-hidden="true"><span></span><i></i></div><h2>What you’ll keep</h2><ul class="clean-list"><li>${icon("source")}The original posting</li><li>${icon("resumes")}The résumé you send</li><li>${icon("flag")}Your reason for choosing it</li></ul></aside></div>`
+    heading(
+      "Capture opportunity",
+      "Save the posting as it reads today.",
+      link("Already applied", "log-applied"),
+    ) +
+    `<div class="split"><div class="stack"><form class="panel form import-panel" data-form="import-job"><label>Job posting URL<input name="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" required maxlength="1200" placeholder="https://…" value="${e(v.importUrl ?? safeURL(v.source))}"></label><div class="actions">${submit("Import from link")}<span role="status" class="muted"></span></div></form><form class="panel form" data-form="capture"><h2>Enter manually</h2><label>Job posting<textarea name="posting" rows="8" required maxlength="24000" placeholder="Paste the job description">${e(v.posting)}</textarea></label><label>Source link or name<input name="source" ${v.originalPosting ? "readonly" : ""} maxlength="1200" value="${e(v.source)}" placeholder="Company careers page"></label><div class="form-pair"><label>Company<input name="company" maxlength="100" value="${e(v.company)}"></label><label>Role<input name="role" maxlength="150" value="${e(v.role)}"></label></div><div class="actions">${submit("Review details")}${button("Clear draft", "discard-intake", "quiet")}</div></form></div><aside class="panel soft"><span class="eyebrow">Application folder</span><div class="folder-art" aria-hidden="true"><span></span><i></i></div><h2>What you’ll keep</h2><ul class="clean-list"><li>${icon("source")}The original posting</li><li>${icon("resumes")}The résumé you send</li><li>${icon("flag")}Your reason for choosing it</li></ul></aside></div>`
   );
 }
 export function extractCapture(data) {
@@ -52,7 +56,7 @@ export function extractCapture(data) {
       .trim() || "";
   return {
     ...data,
-    requestId: crypto.randomUUID(),
+    requestId: data.requestId || crypto.randomUUID(),
     company: data.company || labeled(/^company\s*:\s*/i),
     role: data.role || labeled(/^(?:role|job title|title|position)\s*:\s*/i),
     location: data.location || labeled(/^location\s*:\s*/i),
@@ -68,22 +72,30 @@ const fileDownload = (v) =>
     ? `<a class="btn" href="/api/resumes/${encodeURIComponent(v.id)}/file" download>Download PDF</a>`
     : "";
 export { fileDownload };
+import { eventEditButton, pendingRoleInvitations } from "./interview.js";
+
 export function eventList(a) {
-  return a.events.length
-    ? a.events
-        .map(
-          (ev) =>
-            `<div class="event-line"><span class="event-glyph ${ev.kind}">${icon(ev.kind === "prep" ? "calendar" : "inbox")}</span><div><b>${e(ev.title)}</b><small>${formatDay(ev.starts)} · ${formatTime(ev.starts)} · ${e(ev.status)}</small>${ev.contact ? "<small>" + e(ev.contact) + "</small>" : ""}${ev.note ? '<details><summary>Notes</summary><p class="source-text">' + e(ev.note) + "</p></details>" : ""}</div>${ev.status === "scheduled" ? `<div class="actions">${button("Complete", "complete-event", "quiet", idAttr(ev.id))}${button("Cancel", "cancel-event", "quiet", idAttr(ev.id))}</div>` : ""}</div>`,
-        )
-        .join("")
-    : '<p class="muted">No rounds or prep sessions scheduled.</p>';
+  const pending = pendingRoleInvitations(a);
+  return (
+    pending +
+    (a.events.length
+      ? a.events
+          .map(
+            (ev) =>
+              `<div class="event-line"><span class="event-glyph ${ev.kind}">${icon(ev.kind === "prep" ? "calendar" : "inbox")}</span><div><b>${e(ev.title)}</b><small>${formatDay(ev.starts)} · ${formatTime(ev.starts)} · ${e(ev.status)}</small>${ev.contact ? "<small>" + e(ev.contact) + "</small>" : ""}${ev.note ? '<details><summary>Notes</summary><p class="source-text">' + e(ev.note) + "</p></details>" : ""}</div>${ev.status === "scheduled" ? `<div class="actions">${eventEditButton(ev, a.id)}${button("Complete", "complete-event", "quiet", idAttr(ev.id))}${button("Cancel", "cancel-event", "quiet", idAttr(ev.id))}</div>` : ""}</div>`,
+          )
+          .join("")
+      : pending
+        ? ""
+        : '<p class="muted">No rounds or prep sessions scheduled.</p>')
+  );
 }
 function roleFiles(a) {
   const selectFirst = !a.packet && !a.draft_resume;
   const files = (a.files || [])
     .map((file) => {
       const download = "/api/resumes/" + encodeURIComponent(file.id) + "/file";
-      return `<li><div class="role-document">${icon("resumes")}<div><a href="${download}" download>${e(file.filename)}</a><small>${formatDay(file.created)} · ${Math.max(1, Math.round(file.bytes / 1024))} KB</small></div></div><div class="actions">${!a.packet && a.draft_resume !== file.id ? button("Use in draft", "choose-resume", "quiet", idAttr(file.id)) : ""}${button("Remove", "unlink-file", "quiet", idAttr(file.id))}</div></li>`;
+      return `<li><div class="role-document">${icon("resumes")}<div><a href="${download}" download>${e(file.filename)}</a><small>${file.kind === "support" ? "Supporting document" : "Résumé"} · ${formatDay(file.created)} · ${Math.max(1, Math.round(file.bytes / 1024))} KB</small></div></div><div class="actions">${button("Preview", "resume", "quiet", idAttr(file.id))}${file.kind !== "support" && !a.packet && a.draft_resume !== file.id ? button("Use in draft", "choose-resume", "quiet", idAttr(file.id)) : ""}${button("Remove", "unlink-file", "quiet", idAttr(file.id))}</div></li>`;
     })
     .join("");
   const hint = a.packet
@@ -94,20 +106,25 @@ function roleFiles(a) {
   const selection = selectFirst
     ? '<label class="check"><input type="checkbox" name="select-draft-file" checked> Use this file as my draft résumé</label>'
     : "";
-  return `<section class="panel role-files" data-files-for="${e(a.id)}"><h2>Role files</h2>${hint ? '<p class="muted">' + hint + "</p>" : ""}${selection}<label class="pdf-drop">${icon("upload")}<span><strong>Drop a PDF here</strong><small>Résumé or supporting document · Up to 8 MB</small></span><span class="btn">Choose file</span><input class="drop-input" type="file" accept=".pdf,application/pdf" aria-label="Attach a PDF to this role" data-role-file></label><p role="status" aria-live="polite" class="file-progress"></p>${files ? '<ul class="role-file-list">' + files + "</ul>" : ""}</section>`;
+  return `<section class="panel role-files" data-files-for="${e(a.id)}"><h2>Role files</h2>${hint ? '<p class="muted">' + hint + "</p>" : ""}<label class="field-label">Document type<select name="role-file-kind"><option value="resume">Résumé</option><option value="support">Supporting document</option></select></label>${selection}<label class="pdf-drop">${icon("upload")}<span><strong>Drop a PDF here</strong><small>Résumé or supporting document · Up to 8 MB</small></span><span class="btn">Choose file</span><input class="drop-input" type="file" accept=".pdf,application/pdf" aria-label="Attach a PDF to this role" data-role-file></label><p role="status" aria-live="polite" class="file-progress"></p>${files ? '<ul class="role-file-list">' + files + "</ul>" : ""}</section>`;
 }
 
 export function overview(a) {
   const actions = a.packet
     ? link("Quick Recall", "record/" + a.id, "primary", "recall")
-    : link("Choose materials", "materials/" + a.id, "primary", "resumes");
+    : link(
+        a.submitted ? "Confirm submitted résumé" : "Choose materials",
+        "materials/" + a.id,
+        "primary",
+        "resumes",
+      );
   return (
     back("applications", "Workspace") +
     heading(a.role, a.company + " · #" + a.code, actions) +
-    `<div class="split"><div class="stack"><section class="panel"><div class="panel-title"><h2>Application file</h2>${badge(a)}</div><dl class="facts"><div><dt>Captured</dt><dd>${formatDay(a.created)}</dd></div><div><dt>Work arrangement</dt><dd>${e(a.work_mode)}</dd></div>${a.location ? "<div><dt>Location</dt><dd>" + e(a.location) + "</dd></div>" : ""}${a.submitted ? "<div><dt>Submitted</dt><dd>" + formatDay(a.submitted) + "</dd></div>" : ""}</dl><div class="actions">${button("View posting", "posting")}${a.packet ? link("Edit working draft", "materials/" + a.id) : ""}</div></section>
- ${roleFiles(a)}<section class="panel"><div class="panel-title"><h2>Interview rounds & prep</h2>${a.packet && a.stage !== "result" ? button("Add round", "add-interview") : ""}</div>${eventList(a)}</section></div>
- <aside class="stack"><section class="panel ${a.packet ? "archive" : "draft"}"><span class="eyebrow">${a.packet ? "Locked · as submitted" : "Working draft"}</span><h2>${e(a.packet?.resume.label || "Application materials")}</h2><p>${e(a.packet?.note || a.draft_note || "No application note saved.")}</p><div class="actions">${link(a.packet ? "Open submission" : "Prepare packet", (a.packet ? "record/" : "materials/") + a.id)}</div></section>
- <div class="panel"><h2>Manage application</h2><div class="actions">${a.packet ? button("Update stage", "change-stage") : ""}${button("Delete file", "delete-app", "quiet danger")}</div></div></aside></div>`
+    `<div class="split"><div class="stack"><section class="panel"><div class="panel-title"><h2>Application file</h2>${badge(a)}</div><dl class="facts"><div><dt>Captured</dt><dd>${formatDay(a.created)}</dd></div><div><dt>Work arrangement</dt><dd>${e(a.work_mode)}</dd></div>${a.location ? "<div><dt>Location</dt><dd>" + e(a.location) + "</dd></div>" : ""}${a.submitted ? "<div><dt>Submitted</dt><dd>" + formatDay(a.submitted) + "</dd></div>" : ""}</dl><div class="actions">${a.posting ? (a.packet && !a.packet.posting ? button("View added posting", "read-supplemental") : button("View posting", "posting")) : button("Add saved posting", "supplement-posting")}${a.packet ? link("Edit working draft", "materials/" + a.id) : ""}</div></section>
+ ${roleFiles(a)}<section class="panel"><div class="panel-title"><h2>Interview rounds & prep</h2>${a.submitted && a.stage !== "result" ? button("Add round", "add-interview") + (!a.packet ? button("Schedule prep", "add-prep") : "") : ""}</div>${eventList(a)}</section></div>
+ <aside class="stack"><section class="panel ${a.packet ? "archive" : "draft"}"><span class="eyebrow">${a.packet ? "Locked · as submitted" : a.submitted ? "Submission logged · résumé pending" : "Working draft"}</span><h2>${e(a.packet?.resume.label || (a.submitted ? "Submitted résumé unconfirmed" : "Application materials"))}</h2><p>${e(a.packet?.note || a.draft_note || "No application note saved.")}</p><div class="actions">${link(a.packet ? "Open submission" : "Prepare packet", (a.packet ? "record/" : "materials/") + a.id)}</div></section>
+ <div class="panel"><h2>Manage application</h2><div class="actions">${a.submitted ? button("Update stage", "change-stage") : ""}${button("Delete file", "delete-app", "quiet danger")}</div></div></aside></div>`
   );
 }
 export function materials(a, versions, data = null, query = "") {
@@ -115,29 +132,16 @@ export function materials(a, versions, data = null, query = "") {
   return (
     fileHeader(a, "Application materials", 1) +
     versionTools(data, query) +
-    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button("Add version", "upload")}</div>${versions.length ? `<div class="version-grid compact">${versions.map((v) => `<article class="version panel ${selected?.id === v.id ? "chosen" : ""}" draggable="true" data-drag-version="${e(v.id)}"><div class="version-top"><span class="eyebrow">${v.filename ? "PDF" : "Text"} version</span>${icon("resumes")}</div><h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p><div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(selected?.id === v.id ? "Selected" : "Use version", "choose-resume", selected?.id === v.id ? "soft" : "", idAttr(v.id))}</div></article>`).join("")}</div>` : empty(query ? "No matching versions" : "Choose a résumé to send", query ? "Try another version name." : "Upload a PDF or save your résumé as text.", "", "resumes")}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${a.packet ? "Working edits stay separate from the submitted copy." : "Select a version or drop it here."}</p><div class="actions">${versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
+    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button("Add version", "upload")}</div>${versions.length ? `<div class="version-grid compact">${versions.map((v) => `<article class="version panel ${selected?.id === v.id ? "chosen" : ""}" draggable="true" data-drag-version="${e(v.id)}"><div class="version-top"><span class="eyebrow">${v.filename ? "PDF" : "Text"} version</span>${icon("resumes")}</div><h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p><div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(selected?.id === v.id ? "Selected" : "Use version", "choose-resume", selected?.id === v.id ? "soft" : "", idAttr(v.id))}</div></article>`).join("")}</div>` : empty(query ? "No matching versions" : "Choose a résumé to send", query ? "Try another version name." : "Upload a PDF or save your résumé as text.", "", "resumes")}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${a.packet ? "Working edits stay separate from the submitted copy." : "Select a version or drop it here."}</p><div class="actions">${data?.total > 1 || query || versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
   );
 }
-export function compare(a, versions, left, right) {
-  if (versions.length < 2) return materials(a, versions);
-  const one = versions.find((x) => x.id === left) || versions[0],
-    two =
-      versions.find((x) => x.id === right && x.id !== one.id) ||
-      versions.find((x) => x.id !== one.id);
-  const col = (v, side) =>
-    `<section class="panel"><label class="field-label">${side === "left" ? "First version" : "Compare with"}<select data-compare="${side}">${options(Object.fromEntries(versions.map((x) => [x.id, x.label])), v.id)}</select></label>${paper(v.label, v.content, v.filename)}<div class="actions">${fileDownload(v)}${button("Use this version", "compare-use", "primary", idAttr(v.id))}</div></section>`;
-  return (
-    back("materials/" + a.id, "Application materials") +
-    heading("Compare résumés", a.company + " · " + a.role) +
-    `<div class="columns">${col(one, "left")}${col(two, "right")}</div>`
-  );
-}
+
 export function angle(a, versions) {
   const v = versions.find((x) => x.id === a.draft_resume);
   if (!v) return materials(a, versions);
   return (
     fileHeader(a, "Your angle", 2) +
-    `<div class="split"><form class="panel form" data-form="angle"><label>Why this version for this role? <span class="muted">Optional</span><textarea name="note" maxlength="3500" rows="6" placeholder="Write a sentence you’ll want to remember when they call.">${e(a.draft_note)}</textarea></label>${submit("Save & review")}</form><aside class="panel draft"><span class="eyebrow">In your folder</span><h2>${e(v.label)}</h2>${button("Preview version", "resume", "", idAttr(v.id))}</aside></div>`
+    `<div class="split"><form class="panel form" data-form="angle" data-angle-id="${e(a.id)}"><label>Why this version for this role? <span class="muted">Optional</span><textarea name="note" maxlength="3500" rows="6" placeholder="Write a sentence you’ll want to remember when they call.">${e(a.draft_note)}</textarea></label>${submit("Save & review")}</form><aside class="panel draft"><span class="eyebrow">In your folder</span><h2>${e(v.label)}</h2>${button("Preview version", "resume", "", idAttr(v.id))}</aside></div>`
   );
 }
 export function review(a, versions) {
@@ -146,24 +150,25 @@ export function review(a, versions) {
   const url = safeURL(a.source);
   return (
     fileHeader(a, "Review & lock", 3) +
-    `<div class="split"><section class="panel"><span class="eyebrow">Résumé to submit</span>${paper(v.label, v.content, v.filename)}<div class="actions">${fileDownload(v)}${button("Saved posting", "posting")}</div><hr><span class="eyebrow">Your note</span><p class="quote">${e(a.draft_note || "No note saved.")}</p></section><aside class="panel">${a.packet ? `<h2>Original on file</h2><p>${e(a.packet.resume.label)} was submitted on ${formatDay(a.submitted)}.</p><div class="actions">${link("Open original", "record/" + a.id, "primary")}</div>` : `<h2>Confirm submission</h2><p class="muted">After you apply with the employer, lock the exact version you sent.</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original posting</a>' : ""}<form class="form" data-form="lock"><label>Date submitted<input type="date" name="applied" value="${localDay()}" max="${localDay()}" required></label><label class="check"><input type="checkbox" name="confirm" required> I submitted this résumé for this role.</label>${submit("Lock submitted packet")}</form>`}</aside></div>`
+    `<div class="split"><section class="panel"><span class="eyebrow">Résumé to submit</span>${paper(v.label, v.content, v.filename)}<div class="actions">${button("Preview résumé", "resume", "", idAttr(v.id))}${fileDownload(v)}${a.posting ? button("Saved posting", "posting") : ""}</div><hr><span class="eyebrow">Your note</span><p class="quote">${e(a.draft_note || "No note saved.")}</p></section><aside class="panel">${a.packet ? `<h2>Original on file</h2><p>${e(a.packet.resume.label)} was submitted on ${formatDay(a.submitted)}.</p><div class="actions">${link("Open original", "record/" + a.id, "primary")}</div>` : `<h2>Confirm submission</h2><p class="muted">After you apply with the employer, lock the exact version you sent.</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original posting</a>' : ""}<form class="form" data-form="lock"><label>Date submitted<input type="date" name="applied" value="${e(a.submitted || localDay())}" ${a.submitted ? "readonly" : ""} max="${localDay()}" required></label><label class="check"><input type="checkbox" name="confirm" required> I submitted this résumé for this role.</label>${submit("Lock submitted packet")}</form>`}</aside></div>`
   );
 }
 export function recallRecord(a) {
   if (!a.packet) return overview(a);
   const p = a.packet,
-    next = a.events.find(
-      (x) => x.status === "scheduled" && x.ends >= Date.now(),
-    );
+    next =
+      a.stage !== "result" &&
+      a.events.find((x) => x.status === "scheduled" && x.ends >= Date.now());
   return (
     back("recall", "Quick Recall") +
-    `<div class="record-bar"><div>${icon("recall")} <strong>${e(p.role)}</strong><span>${e(p.company)} · #${e(a.code)}</span></div>${link("Switch role", "recall")}</div><div class="recall-layout"><section class="panel archive reading"><div class="archive-row"><span class="eyebrow">The role</span><div><h2>${e(p.role)}</h2><p>${e(p.company)} · #${e(a.code)} · Submitted ${formatDay(p.applied)}</p></div></div><div class="archive-row"><span class="eyebrow">What you sent</span><div><span class="lock-label">${icon("lock")} As submitted</span><h2>${e(p.resume.label)}</h2><p>${e(p.resume.content.split("\n").find(Boolean)?.slice(0, 220) || p.resume.filename)}</p>${a.draft_resume !== p.resume.id ? '<p class="faint">Your working draft uses a different version.</p>' : ""}</div></div><div class="archive-row"><span class="eyebrow">Why, in your words</span><blockquote>${e(p.note || "No note saved for this application.")}</blockquote></div></section><aside class="panel soft"><span class="eyebrow">Next step</span>${badge(a)}<h2>${e(next?.title || "Application status")}</h2><p>${next ? formatDay(next.starts) + " · " + formatTime(next.starts) : e(outcomes[a.outcome] || stages[a.stage])}</p><div class="actions">${link("Interview brief", "brief/" + a.id)}</div></aside></div><section class="posting"><span class="eyebrow">${p.originalPosting ? "From your reviewed posting" : "From the saved posting"} · ${formatDay(p.captured)}</span><p>${e(p.posting.slice(0, 320))}${p.posting.length > 320 ? "…" : ""}</p></section><div class="actions">${button("View submitted résumé", "submitted-resume", "primary")}${button("View saved posting", "posting")}${link("Application file", "application/" + a.id)}</div>${roleFiles(a)}`
+    `<div class="record-bar"><div>${icon("recall")} <strong>${e(p.role)}</strong><span>${e(p.company)} · #${e(a.code)}</span></div>${link("Switch role", "recall")}</div><div class="recall-layout"><section class="panel archive reading"><div class="archive-row"><span class="eyebrow">The role</span><div><h2>${e(p.role)}</h2><p>${e(p.company)} · #${e(a.code)} · Submitted ${formatDay(p.applied)}</p></div></div><div class="archive-row"><span class="eyebrow">What you sent</span><div><span class="lock-label">${icon("lock")} As submitted</span><h2>${e(p.resume.label)}</h2><p>${e(p.resume.content.split("\n").find(Boolean)?.slice(0, 220) || p.resume.filename)}</p>${a.draft_resume !== p.resume.id ? '<p class="faint">Your working draft uses a different version.</p>' : ""}</div></div><div class="archive-row"><span class="eyebrow">Why, in your words</span><blockquote>${e(p.note || "No note saved for this application.")}</blockquote></div></section><aside class="panel soft"><span class="eyebrow">Next step</span>${badge(a)}<h2>${e(next?.title || "Application status")}</h2><p>${next ? formatDay(next.starts) + " · " + formatTime(next.starts) : e(outcomes[a.outcome] || stages[a.stage])}</p><div class="actions">${link("Interview brief", "brief/" + a.id)}</div></aside></div><section class="posting"><span class="eyebrow">${p.originalPosting ? "From your reviewed posting" : "From the saved posting"} · ${formatDay(p.captured)}</span><p>${e(p.posting.slice(0, 320) || "No job description was on file when this packet was locked.")}${p.posting.length > 320 ? "…" : ""}</p></section><div class="actions">${button("View submitted résumé", "submitted-resume", "primary")}${p.posting ? button("View saved posting", "posting") : a.posting ? button("View added posting", "read-supplemental") : button("Add saved posting", "supplement-posting")}${link("Application file", "application/" + a.id)}</div>${roleFiles(a)}`
   );
 }
 const sourceLabels = {
   resume: "Submitted résumé",
   posting: "Saved job posting",
   note: "Original note",
+  transcript: "Verified PDF text",
   personal: "Your observation",
 };
 export function brief(a, session) {
@@ -185,7 +190,9 @@ export function brief(a, session) {
     heading(
       "Interview brief",
       a.company + " · " + a.role + " · #" + a.code,
-      button("Schedule prep", "add-prep", "primary"),
+      a.stage !== "result"
+        ? button("Schedule prep", "add-prep", "primary")
+        : "",
     ) +
     `<div class="split"><div class="stack"><section class="panel"><div class="panel-title"><h2>My talking points</h2>${button("Add talking point", "add-point")}</div>${included.map(card).join("") || '<p class="muted">Choose a line from the posting or résumé to build your first talking point.</p>'}</section>${session.aiEnabled || rest.length ? `<section class="panel draft"><h2>Draft points</h2>${session.aiEnabled ? button("Draft from submitted sources", "generate") : ""}${rest.map(card).join("")}</section>` : ""}</div><aside class="stack"><div class="panel archive"><span class="eyebrow">Original note · locked</span><p class="quote">${e(a.packet.note || "No note saved.")}</p></div><div class="panel"><h2>Source materials</h2><div class="actions">${button("Submitted résumé", "submitted-resume")}${button(postingLabel, "posting")}</div></div></aside></div>`
   );

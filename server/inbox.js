@@ -1,15 +1,75 @@
-import { rows, run, field, json, newId, timestamp, missing } from "./common.js";
+import {
+  rows,
+  run,
+  first,
+  getApp,
+  field,
+  json,
+  newId,
+  timestamp,
+  missing,
+  reject,
+} from "./common.js";
 
 export async function listInvites(ctx) {
   return json({
     items: await rows(
       ctx,
       `SELECT i.id,i.sender,i.subject,i.body,i.application_id,i.event_id,i.created,
-    a.company,a.role,a.code FROM invitations i LEFT JOIN applications a ON a.owner=i.owner AND a.id=i.application_id
+    a.company,a.role,a.code,a.stage AS application_stage,e.status AS event_status FROM invitations i
+    LEFT JOIN applications a ON a.owner=i.owner AND a.id=i.application_id
+    LEFT JOIN events e ON e.owner=i.owner AND e.id=i.event_id
     WHERE i.owner=? ORDER BY i.application_id IS NOT NULL,i.created DESC`,
       ctx.owner,
     ),
   });
+}
+export function listRoleInvites(ctx, id) {
+  return rows(
+    ctx,
+    "SELECT id,subject,sender,body,event_id,application_id FROM invitations WHERE owner=? AND application_id=? ORDER BY created DESC",
+    ctx.owner,
+    id,
+  );
+}
+export async function linkInvite(ctx, id, data) {
+  const app = await getApp(
+    ctx,
+    field(data.applicationId, "application", 80, true),
+  );
+  const invite = await first(
+    ctx,
+    "SELECT application_id FROM invitations WHERE owner=? AND id=?",
+    ctx.owner,
+    id,
+  );
+  if (!invite) missing();
+  if (invite.application_id === app.id)
+    return json({ id, applicationId: app.id });
+  const result = await run(
+    ctx,
+    `UPDATE invitations SET application_id=? WHERE owner=? AND id=? AND application_id IS NULL
+    AND EXISTS (SELECT 1 FROM applications WHERE owner=? AND id=? AND submitted IS NOT NULL AND stage!='result')`,
+    app.id,
+    ctx.owner,
+    id,
+    ctx.owner,
+    app.id,
+  );
+  if (!result.meta.changes) {
+    const current = await first(
+      ctx,
+      "SELECT application_id FROM invitations WHERE owner=? AND id=?",
+      ctx.owner,
+      id,
+    );
+    if (current?.application_id !== app.id)
+      reject(
+        409,
+        "Choose an active submitted application and check that the invitation is still available.",
+      );
+  }
+  return json({ id, applicationId: app.id });
 }
 export async function addInvite(ctx, data) {
   const id = newId();

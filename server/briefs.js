@@ -14,18 +14,26 @@ import {
   missing,
   reject,
 } from "./common.js";
+import { supplementalTranscript } from "./documents.js";
 
 const origins = {
+  transcript: "verified PDF text",
   resume: "résumé",
   posting: "posting",
   note: "application note",
 };
 export function evidence(packet) {
   return {
-    resume: packet.resume.content,
+    resume: packet.resume?.content || "",
     posting: packet.posting,
     note: packet.note,
   };
+}
+async function verifiedEvidence(ctx, packet) {
+  const sources = evidence(packet);
+  const transcript = await supplementalTranscript(ctx, packet);
+  if (transcript) sources.transcript = transcript;
+  return sources;
 }
 function insertPoint(ctx, id, { text, source, quote, origin, status }) {
   return statement(
@@ -54,7 +62,10 @@ export async function addPoint(ctx, id, data) {
     source === "personal"
       ? ""
       : field(data.quote, "a source excerpt", 2500, true);
-  if (source !== "personal" && !evidence(packet)[source]?.includes(quote))
+  if (
+    source !== "personal" &&
+    !(await verifiedEvidence(ctx, packet))[source]?.includes(quote)
+  )
     reject(400, "Choose an exact excerpt from the locked record.");
   await insertPoint(ctx, id, {
     text: field(data.text, "your talking point", 2500, true),
@@ -101,7 +112,7 @@ export async function generate(ctx, id, data) {
       400,
       "Confirm sharing this record’s saved text to draft talking points.",
     );
-  const source = evidence(packet);
+  const source = await verifiedEvidence(ctx, packet);
   const day = timestamp().slice(0, 10);
   const used = await run(
     ctx,

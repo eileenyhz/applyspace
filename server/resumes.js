@@ -9,22 +9,29 @@ import {
   newId,
   missing,
   reject,
+  choice,
 } from "./common.js";
 
 const LIMIT = 8 * 1024 * 1024;
-const COLUMNS = "id,label,content,filename,bytes,created";
+const COLUMNS = "id,label,content,filename,bytes,created,kind";
 export async function listResumes(ctx, params) {
   const q = field(params.get("q"), "résumé search", 180).toLowerCase();
   const limit = Math.min(
     36,
     Math.max(1, Math.trunc(Number(params.get("limit")) || 12)),
   );
-  const where = "owner=? AND instr(lower(label||' '||filename),?)>0";
+  const kind = choice(
+    params.get("kind") || "resume",
+    ["resume", "support", "all"],
+    "file type",
+  );
+  const where =
+    "owner=? AND instr(lower(label||' '||filename),?)>0 AND (?='all' OR kind=?)";
+  const filters = [ctx.owner, q, kind, kind];
   const count = await first(
     ctx,
     `SELECT count(*) AS n FROM resume_versions WHERE ${where}`,
-    ctx.owner,
-    q,
+    ...filters,
   );
   const pages = Math.max(1, Math.ceil(count.n / limit));
   const page = Math.min(
@@ -34,8 +41,7 @@ export async function listResumes(ctx, params) {
   const items = await rows(
     ctx,
     `SELECT ${COLUMNS} FROM resume_versions WHERE ${where} ORDER BY created DESC,id LIMIT ? OFFSET ?`,
-    ctx.owner,
-    q,
+    ...filters,
     limit,
     (page - 1) * limit,
   );
@@ -125,7 +131,7 @@ export async function uploadResume(ctx, req) {
   }
   return json({ id, label, content, filename, bytes }, 201);
 }
-export async function downloadResume(ctx, id) {
+export async function downloadResume(ctx, id, preview = false) {
   const v = await first(
     ctx,
     "SELECT filename,storage_key FROM resume_versions WHERE owner=? AND id=?",
@@ -138,7 +144,7 @@ export async function downloadResume(ctx, id) {
   return new Response(obj.body, {
     headers: {
       "content-type": "application/pdf",
-      "content-disposition": `attachment; filename="resume.pdf"; filename*=UTF-8''${encodeURIComponent(v.filename).replace(/'/g, "%27")}`,
+      "content-disposition": `${preview ? "inline" : "attachment"}; filename="document.pdf"; filename*=UTF-8''${encodeURIComponent(v.filename).replace(/'/g, "%27")}`,
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
     },

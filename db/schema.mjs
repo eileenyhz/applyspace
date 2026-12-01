@@ -18,6 +18,7 @@ export const resumes = sqliteTable(
     owner: owner(),
     id: id(),
     label: text("label").notNull(),
+    kind: text("kind").notNull().default("resume"),
     content: text("content").notNull(),
     filename: text("filename").notNull(),
     storageKey: text("storage_key").notNull(),
@@ -38,6 +39,7 @@ export const applications = sqliteTable(
     location: text("location").notNull(),
     workMode: text("work_mode").notNull(),
     source: text("source").notNull(),
+    sourceKey: text("source_key"),
     posting: text("posting").notNull(),
     originalPosting: text("original_posting"),
     stage: text("stage").notNull(),
@@ -55,6 +57,7 @@ export const applications = sqliteTable(
     uniqueIndex("application_code").on(t.owner, t.code),
     index("application_stage_updated").on(t.owner, t.stage, t.updated),
     index("application_updated").on(t.owner, t.updated),
+    index("applications_by_source").on(t.owner, t.sourceKey),
     foreignKey({
       columns: [t.owner, t.draftResume],
       foreignColumns: [resumes.owner, resumes.id],
@@ -78,7 +81,11 @@ export const applicationFiles = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.owner, t.application, t.resume] }),
-    uniqueIndex("application_file_content").on(t.owner, t.application, t.digest),
+    uniqueIndex("application_file_content").on(
+      t.owner,
+      t.application,
+      t.digest,
+    ),
     index("application_file_resume").on(t.owner, t.resume),
     applicationRef(t),
     foreignKey({
@@ -139,6 +146,21 @@ export const usage = sqliteTable(
     amount: integer("amount").notNull(),
   },
   (t) => [primaryKey({ columns: [t.owner, t.day] })],
+);
+
+export const guestSessions = sqliteTable(
+  "guest_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    owner: owner(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("guest_owner").on(t.owner),
+    index("guest_expiry").on(t.expiresAt),
+    index("guest_created").on(t.createdAt),
+  ],
 );
 
 export const invitations = sqliteTable(

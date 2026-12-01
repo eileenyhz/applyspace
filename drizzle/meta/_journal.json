@@ -29,6 +29,20 @@
       "when": 1796092159335,
       "tag": "0003_original_posting",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796093039151,
+      "tag": "0004_applyspace_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796093293895,
+      "tag": "0005_guest_access",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import {
   conflict,
+  choice,
   field,
   first,
   getApp,
@@ -14,7 +15,7 @@ import {
 } from "./common.js";
 import { readResumeForm, readResumePdf } from "./resumes.js";
 
-const linkedVersions = `SELECT r.id,r.label,r.filename,r.bytes,r.created
+const linkedVersions = `SELECT r.id,r.label,r.filename,r.bytes,r.created,r.kind
   FROM application_files f JOIN resume_versions r
     ON r.owner=f.owner AND r.id=f.resume_id
   WHERE f.owner=? AND f.application_id=?`;
@@ -28,18 +29,27 @@ export function listRoleFiles(ctx, appId) {
   );
 }
 
-async function acceptExisting(ctx, appId, file, revision) {
+async function acceptExisting(ctx, appId, file, revision, kind) {
+  if (file.kind !== kind)
+    reject(
+      409,
+      "This PDF is already attached with a different type. Open the existing attachment to change its type.",
+    );
   if (revision !== null) {
+    if (file.kind !== "resume")
+      reject(409, "Change this document to a résumé before selecting it.");
     await run(
       ctx,
       `UPDATE applications SET draft_resume=?,updated=?,revision=revision+1
       WHERE owner=? AND id=? AND packet IS NULL AND revision=? AND draft_resume IS NOT ?
+      AND EXISTS (SELECT 1 FROM resume_versions WHERE owner=applications.owner AND id=? AND kind='resume')
       AND EXISTS (SELECT 1 FROM application_files WHERE owner=? AND application_id=? AND resume_id=?)`,
       file.id,
       timestamp(),
       ctx.owner,
       appId,
       revision,
+      file.id,
       file.id,
       ctx.owner,
       appId,
@@ -55,6 +65,13 @@ export async function attachRoleFile(ctx, appId, req) {
   const app = await getApp(ctx, appId);
   const form = await readResumeForm(req);
   const select = form.get("selectDraft") === "1";
+  const kind = choice(
+    form.get("kind") || "resume",
+    ["resume", "support"],
+    "file type",
+  );
+  if (select && kind !== "resume")
+    reject(400, "Choose a résumé to use in the draft.");
   const revision = select
     ? positiveRevision(Number(form.get("revision")))
     : null;
@@ -74,7 +91,7 @@ export async function attachRoleFile(ctx, appId, req) {
   const findFile = () =>
     first(ctx, linkedVersions + " AND f.digest=?", ctx.owner, appId, digest);
   const existing = await findFile();
-  if (existing) return acceptExisting(ctx, appId, existing, revision);
+  if (existing) return acceptExisting(ctx, appId, existing, revision, kind);
   if (select && (app.packet || app.revision !== revision)) conflict();
 
   const id = newId();
@@ -89,8 +106,8 @@ export async function attachRoleFile(ctx, appId, req) {
     const result = await ctx.db.batch([
       statement(
         ctx,
-        `INSERT INTO resume_versions(owner,id,label,content,filename,storage_key,bytes,created)
-        SELECT ?,?,?,'',?,?,?,? FROM applications
+        `INSERT INTO resume_versions(owner,id,label,content,filename,storage_key,bytes,created,kind)
+        SELECT ?,?,?,'',?,?,?,?,? FROM applications
         WHERE owner=? AND id=? AND (?=0 OR (packet IS NULL AND revision=?))
         AND NOT EXISTS (SELECT 1 FROM application_files WHERE owner=? AND application_id=? AND digest=?)`,
         ctx.owner,
@@ -100,6 +117,7 @@ export async function attachRoleFile(ctx, appId, req) {
         key,
         bytes,
         created,
+        kind,
         ctx.owner,
         appId,
         Number(select),
@@ -134,7 +152,10 @@ export async function attachRoleFile(ctx, appId, req) {
       ),
     ]);
     if (result[0].meta.changes)
-      return json({ id, label, filename: pdf.filename, bytes, created }, 201);
+      return json(
+        { id, label, filename: pdf.filename, bytes, created, kind },
+        201,
+      );
   } catch (error) {
     // On ambiguous writes, never discard bytes that a committed version still needs.
     const committed = await first(
@@ -148,7 +169,7 @@ export async function attachRoleFile(ctx, appId, req) {
   }
   await ctx.bucket.delete(key);
   const winner = await findFile();
-  if (winner) return acceptExisting(ctx, appId, winner, revision);
+  if (winner) return acceptExisting(ctx, appId, winner, revision, kind);
   await getApp(ctx, appId);
   conflict();
 }
