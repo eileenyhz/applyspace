@@ -4,15 +4,16 @@ The implementation follows the Continuity page in the team’s [Figma design](ht
 
 | Token | Value | Use |
 | --- | --- | --- |
-| Canvas | `#F3F8FB` | Workspace |
-| Action | `#33CCFF` | Primary buttons with dark text |
-| Archive | `#172B38` | Locked submission and primary text |
-| Focus | `#006589` | Keyboard focus and links |
-| Selection | `#DDF6FF` | Selected stage or version |
-| Interview | `#E6DDFF` | Interview events |
-| Confirmed | `#C9F3DF` | Submitted and offer statuses |
-| Check | `#FFEBB0` | Information awaiting review |
-| Error | `#FFDAD7` | Form errors |
+| Paper | `#F5F3EF` | Workspace background |
+| Surface | `#FFFFFF` | Cards and inputs |
+| Ink | `#161616` | Primary buttons, locked submission, text, keyboard focus |
+| Muted | `#6B6B6B` | Labels and meta |
+| Line | `#D8D5CF` | Dividers |
+| Applied | `#E4E1DA` | Selected stage or version, neutral fills |
+| Interview | `#DCD6F7` | Interview events |
+| Offer | `#D3EEDC` | Submitted and offer statuses |
+| Attention | `#F6E3C8` | Information awaiting review |
+| Error | `#F8DDD8` | Form errors |
 
 Instrument Serif sets the headings and personal notes. Inter sets controls and records. Each status has a text label. The application table and Quick Recall use distinct role IDs, while the document library stores named versions that can be reused across applications.
 
@@ -20,7 +21,7 @@ A locked packet contains the exact materials retrieved by Quick Recall. Talking 
 
 ## Design and implementation coverage
 
-The page numbers below refer to the Team 8 Final Project PDF and the Team 10 FP1 Product and Experience Direction PDF. Final pp. 3–5 describe an earlier warm-neutral palette. The website uses the colors on the newer Continuity Figma page.
+The page numbers below refer to the Team 8 Final Project PDF and the Team 10 FP1 Product and Experience Direction PDF. The website uses the paper-and-ink palette from FP1 and Final pp. 3–5. The Continuity Figma page still shows an earlier blue palette; follow it for layout and behavior only.
 
 | Workflow | Working behavior | Design details still open | Design reference |
 | --- | --- | --- | --- |
