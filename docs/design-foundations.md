@@ -1,17 +1,18 @@
 # ApplySpace design reference
 
-The implementation follows the Continuity page in the team’s [Figma design](https://www.figma.com/design/voc9ZipphFTPIiZNM5AyG3/Team8_IDSN523_Final-Project?node-id=119-3208). ApplySpace is the product name.
+The [component library](https://eileenyhz.github.io/applyspace-fp2/components.html) defines the paper-and-ink palette. The team’s [Continuity prototype](https://www.figma.com/design/voc9ZipphFTPIiZNM5AyG3/Team8_IDSN523_Final-Project?node-id=119-3208) defines the application's layout and interactions.
 
 | Token | Value | Use |
 | --- | --- | --- |
-| Paper | `#F5F3EF` | Workspace background |
+| Paper | `#F5F3EF` | Workspace background, primary button text and focus rings on dark archive cards |
 | Surface | `#FFFFFF` | Cards and inputs |
 | Ink | `#161616` | Primary buttons, locked submission, text, keyboard focus |
 | Muted | `#6B6B6B` | Labels and meta |
 | Line | `#D8D5CF` | Dividers |
-| Applied | `#E4E1DA` | Selected stage or version, neutral fills |
+| Applied | `#E4E1DA` | Submitted and screening statuses, selected stage or version |
 | Interview | `#DCD6F7` | Interview events |
-| Offer | `#D3EEDC` | Submitted and offer statuses |
+| Offer | `#D3EEDC` | Offer status and success feedback |
+| Closed | `#EAEAEA` | Rejected and withdrawn outcomes |
 | Attention | `#F6E3C8` | Information awaiting review |
 | Error | `#F8DDD8` | Form errors |
 

@@ -30,6 +30,7 @@
   --action: #161616;
   --focus: #161616;
   --selected: #e4e1da;
+  --closed: #eaeaea;
   --confirmed: #d3eedc;
   --check: #f6e3c8;
   --interview: #dcd6f7;
@@ -447,7 +448,7 @@ textarea {
 }
 input::placeholder,
 textarea::placeholder {
-  color: #7d786f;
+  color: var(--muted);
 }
 .check {
   display: flex !important;
@@ -573,10 +574,10 @@ td small {
   background: #f4f2ef;
   border: 1px dashed #adaaa3;
 }
-.badge.submitted,
 .badge.offer {
   background: var(--confirmed);
 }
+.badge.submitted,
 .badge.screening {
   background: var(--selected);
 }
@@ -586,8 +587,9 @@ td small {
 .badge.decision {
   background: var(--check);
 }
-.badge.rejected {
-  background: var(--error);
+.badge.rejected,
+.badge.withdrawn {
+  background: var(--closed);
 }
 .pager {
   margin-top: 1rem;
@@ -667,6 +669,7 @@ td small {
   background: #fdfdfc;
 }
 .panel.archive {
+  --focus: var(--on-action);
   background: var(--ink);
   border-color: var(--ink);
   color: white;
