@@ -3,10 +3,9 @@ import { createUnicodeWriter } from "./pack-unicode.js";
 
 const width = 612, height = 792, margin = 48;
 const textWidth = width - 2 * margin;
-const ink = rgb(0.09, 0.17, 0.22);
-const secondary = rgb(0.25, 0.35, 0.41);
-const blue = rgb(0.0, 0.35, 0.48);
-const border = rgb(0.77, 0.84, 0.87);
+const ink = rgb(22 / 255, 22 / 255, 22 / 255);
+const secondary = rgb(107 / 255, 107 / 255, 107 / 255);
+const border = rgb(216 / 255, 213 / 255, 207 / 255);
 const graphemes = typeof Intl.Segmenter === "function"
   ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
   : null;
@@ -115,7 +114,7 @@ export async function renderInterviewPack(pack, selection = []) {
   const pageStart = () => {
     page = pdf.addPage([width, height]);
     page.drawText("ApplySpace", { x: margin, y: height - 43, font: bold, size: 13, color: ink });
-    page.drawText("INTERVIEW PREPARATION", { x: margin + 87, y: height - 42, font: body, size: 8, color: blue });
+    page.drawText("INTERVIEW PREPARATION", { x: margin + 87, y: height - 42, font: body, size: 8, color: secondary });
     page.drawLine({ start: { x: margin, y: height - 55 }, end: { x: width - margin, y: height - 55 }, thickness: 0.7, color: border });
     page.drawText("ApplySpace  /  Interview prep pack", { x: margin, y: 29, font: body, size: 8, color: secondary });
     page.drawText(String(pdf.getPageCount()), { x: width - margin - 8, y: 29, font: body, size: 8, color: secondary });
@@ -131,10 +130,14 @@ export async function renderInterviewPack(pack, selection = []) {
       const href = link && sourceLink(line);
       for (const text of wrapLine(line, measure)) {
         reserve(leading);
-        const style = { x: margin, y, size, color: href ? blue : color };
+        const style = { x: margin, y, size, color };
         if (native(text)) page.drawText(text, { ...style, font });
         else await unicode.draw(page, text, style);
-        if (href) addLink(pdf, page, href, margin, y, measure(text), size);
+        if (href) {
+          const length = measure(text);
+          page.drawLine({ start: { x: margin, y: y - 2 }, end: { x: margin + length, y: y - 2 }, thickness: 0.5, color });
+          addLink(pdf, page, href, margin, y, length, size);
+        }
         y -= leading;
       }
     }
@@ -144,7 +147,7 @@ export async function renderInterviewPack(pack, selection = []) {
     reserve(70);
     page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.6, color: border });
     y -= 17;
-    await paragraph(label, { font: bold, size: 8, leading: 17, color: blue });
+    await paragraph(label, { font: bold, size: 8, leading: 17, color: secondary });
     await paragraph(title, { font: bold, size: 14, leading: 21 });
     await paragraph(content, { link });
   }
