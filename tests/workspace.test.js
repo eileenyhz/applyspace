@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { ZipWriter, Uint8ArrayWriter, TextReader } from "@zip.js/zip.js/index-native.js";
+import { readDocx, docxMime } from "../shared/docx.js";
 import { handleApi } from "../server/api.js";
 import { openLocalStorage } from "../scripts/local-storage.mjs";
 
@@ -105,12 +107,110 @@ function setup(t) {
     record,
     version,
     locked,
+    get sql() { return storage.sql; },
     restart() {
       storage.close();
       storage = openLocalStorage(dir);
     },
   };
 }
+
+test("correcting a role updates accent-insensitive search while preserving its submitted snapshot", async (t) => {
+  const s = setup(t);
+  const app = await s.locked();
+  const path = "applications/" + app.id;
+  const before = (await s.call(path)).data;
+  const edited = await s.call(path, "PATCH", {
+    company: "Über Labs", role: "UX researcher", location: "Berlin", workMode: "Remote",
+    posting: "  Revised listing.\n", source: "https://example.org/jobs/123", revision: before.revision,
+  });
+  assert.equal(edited.status, 200);
+  const current = (await s.call(path)).data;
+  assert.equal(current.posting, "  Revised listing.\n");
+  assert.deepEqual(current.packet, before.packet);
+  assert.equal((await s.call(path, "PATCH", {
+    ...current, workMode: "Remote", revision: before.revision,
+  })).status, 409);
+
+  s.sql.prepare("UPDATE applications SET search_text=NULL WHERE id=?").run(app.id);
+  for (const query of ["Über", "über", "UBER", "u\u0308ber", "labs researcher"]) {
+    const list = await s.call("applications?q=" + encodeURIComponent(query));
+    assert.deepEqual(list.data.items.map(row => row.id), [app.id], query);
+  }
+  assert.equal((await s.call("applications?q=Atlas")).data.total, 0);
+  assert.equal((await s.call("applications?q=UBER", "GET", undefined, "other")).data.total, 0);
+});
+
+test("interview conflicts list specific rounds, prep can fit between rounds, and past entries support undo", async (t) => {
+  const s = setup(t);
+  const app = async company => (await s.call("applications", "POST", {
+    company, role: "Designer", alreadyApplied: true, applied: "2025-01-01",
+  })).data.id;
+  const a = await app("West Studio"), b = await app("East Studio");
+  const event = (id, kind, title, starts, extra = {}) => s.call("applications/" + id + "/events", "POST", {
+    kind, title, starts, minutes: 30, ...extra,
+  });
+  const day = 86400000;
+  const start = Date.now() + day;
+  const first = await event(a, "interview", "Screen", start);
+  assert.equal(first.status, 201);
+  assert.equal((await event(a, "interview", "Panel", start + 2 * day)).status, 201);
+  assert.equal((await event(a, "prep", "Practice", start + day)).status, 201);
+  const clash = await event(b, "interview", "Meet the team", start);
+  assert.equal(clash.status, 409);
+  assert.match(clash.data.error, /West Studio.*Screen/);
+  assert.deepEqual(clash.data.overlapIds, [first.data.id]);
+  assert.equal((await event(b, "interview", "Meet the team", start, {
+    overlapIds: clash.data.overlapIds,
+  })).status, 201);
+  assert.equal((await s.call("events/" + first.data.id, "PATCH", {status:"completed"})).status, 409);
+
+  const invite = (await s.call("invitations", "POST", {sender: "East Studio", subject: "Interview", body: "Bring your portfolio."})).data;
+  const earlier = start - 3 * day;
+  const past = await event(b, "interview", "Earlier round", earlier, {inviteId:invite.id});
+  assert.equal(past.data.status, "completed");
+  const path = "events/" + past.data.id;
+  const times = {starts:earlier, minutes:30, previousStarts:earlier, previousEnds:earlier + 1800000};
+  assert.equal((await s.call(path, "PATCH", {...times, title:"Portfolio review", note:"Discussed work"})).status, 200);
+  assert.equal((await s.call(path, "PATCH", {status:"scheduled"})).status, 200);
+  assert.equal((await s.call(path, "PATCH", {status:"cancelled"})).status, 200);
+  assert.equal((await s.call(path, "PATCH", {...times, starts:start + 4 * day})).data.status, "scheduled");
+  const updated = (await s.call("applications/" + b)).data;
+  assert.equal(updated.invitations[0].event_id, past.data.id);
+  assert.equal(updated.events.find(x => x.id === past.data.id).note, "Discussed work");
+  assert.equal((await s.call(path, "DELETE", {status:"scheduled", starts:start + 4 * day, ends:start + 4 * day + 1800000})).status, 200);
+  const after = (await s.call("applications/" + b)).data;
+  assert.equal(after.invitations[0].event_id, null);
+  assert.equal(after.invitations[0].body, "Bring your portfolio.");
+});
+
+test("Word files keep their original download, extracted text, and independently editable version name", async (t) => {
+  const s = setup(t);
+  const zip = new ZipWriter(new Uint8ArrayWriter(), {useWebWorkers:false});
+  await zip.add("[Content_Types].xml", new TextReader('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="' + docxMime + '.main+xml"/></Types>'));
+  await zip.add("word/document.xml", new TextReader('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Alex designed accessible tools.</w:t></w:r></w:p></w:body></w:document>'));
+  const bytes = await zip.close();
+  assert.equal(await readDocx(bytes), "Alex designed accessible tools.");
+  const file = new Blob([bytes], {type:docxMime});
+  const form = new FormData();
+  form.set("file", file, "Alex.docx");
+  form.set("label", "Design v1");
+  const uploaded = await s.call("resumes", "POST", form);
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.data));
+  const path = "resumes/" + uploaded.data.id;
+  assert.equal((await s.call(path)).data.format, "docx");
+  assert.equal((await s.call(path + "/file")).data, new TextDecoder().decode(bytes));
+  assert.equal((await s.call(path, "PATCH", {previousLabel:"Design v1",label:"Portfolio version"})).status, 200);
+  assert.equal((await s.call(path, "PATCH", {previousLabel:"Design v1",label:"Stale edit"})).status, 409);
+  assert.equal((await s.call(path)).data.label, "Portfolio version");
+  const app = await s.record();
+  form.set("kind", "support");
+  const linked = await s.call("applications/" + app.id + "/files", "POST", form);
+  assert.equal(linked.status, 201);
+  assert.equal(linked.data.format, "docx");
+  form.set("file", new Blob(["Not a Word file"]), "pretend.docx");
+  assert.equal((await s.call("resumes", "POST", form)).status, 400);
+});
 
 test("interview export uses the locked packet and only the selected linked invitation", async (t) => {
   const s = setup(t);
@@ -503,15 +603,19 @@ test("completing an ordinary round preserves interviewing; the last final round 
   const s = setup(t),
     a = await s.locked(),
     path = "applications/" + a.id + "/events";
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   for (const [i, finalRound] of [false, true].entries()) {
+    const starts = Date.now() + (i + 1) * 86400000;
     const ev = await s.call(path, "POST", {
       kind: "interview",
       title: "Round " + (i + 1),
-      starts: Date.now() + (i + 1) * 86400000,
+      starts,
       minutes: 30,
       finalRound,
     });
     assert.equal(ev.status, 201);
+    assert.equal((await s.call("events/" + ev.data.id, "PATCH", { status: "completed" })).status, 409);
+    t.mock.timers.setTime(starts + 31 * 60000);
     assert.equal(
       (await s.call("events/" + ev.data.id, "PATCH", { status: "completed" }))
         .status,

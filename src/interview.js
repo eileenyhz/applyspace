@@ -12,7 +12,7 @@ import { interviewPackButton } from "./interview-pack.js";
 
 export function eventEditButton(ev, appId) {
   return button(
-    "Reschedule",
+    ev.status === "cancelled" ? "Schedule again" : ev.status === "completed" ? "Edit details" : "Edit / reschedule",
     "reschedule",
     "quiet",
     idAttr(ev.id) + ' data-app="' + e(appId) + '"',
@@ -27,7 +27,8 @@ export function inboxInvitationActions(invite) {
     : "";
   return (
     interviewPackButton(invite.application_id, invite.id) +
-    schedule +
+    (invite.event_status === "cancelled" && invite.application_stage !== "result"
+      ? eventEditButton({id: invite.event_id, status: "cancelled"}, invite.application_id) : schedule) +
     link("Open #" + invite.code, "application/" + invite.application_id)
   );
 }
@@ -119,13 +120,11 @@ export function eventForm(app, kind, invite = null, event = null) {
       e(invite.body) +
       "</p></section>"
     : "";
-  const title = editing
-    ? "<strong>" + e(event.title) + "</strong>"
-    : "<label>" +
+  const title = "<label>" +
       (interview ? "Interview round" : "Session title") +
       '<input name="title" required maxlength="160" value="' +
       e(
-        (invite?.subject || (interview ? "" : "Interview preparation")).slice(
+        (event?.title || invite?.subject || (interview ? "" : "Interview preparation")).slice(
           0,
           160,
         ),
@@ -139,20 +138,18 @@ export function eventForm(app, kind, invite = null, event = null) {
     '"></label></div><p class="muted">' +
     e(Intl.DateTimeFormat().resolvedOptions().timeZone) +
     "</p>";
-  const extra = editing
-    ? ""
-    : (interview
+  const extra = (interview
         ? '<label>Contact<input name="contact" maxlength="160" value="' +
-          e((invite?.sender || "").slice(0, 160)) +
-          '"></label><label class="check"><input type="checkbox" name="finalRound"> Final interview round</label>'
+          e((event?.contact ?? invite?.sender ?? "").slice(0, 160)) +
+          '"></label><label class="check"><input type="checkbox" name="finalRound"' + (event?.final_round ? " checked" : "") + '> Final interview round</label>'
         : "") +
-      '<label>Notes <span class="muted">Optional</span><textarea name="note" maxlength="5000" rows="3"></textarea></label>';
+      '<label>Notes <span class="muted">Optional</span><textarea name="note" maxlength="5000" rows="3">' + e(event?.note || "") + '</textarea></label>';
   const later =
     invite && !editing && !invite.application_id
       ? button("Link now, schedule later", "link-invite-only")
       : "";
   const save = editing
-    ? "Save new time"
+    ? "Save changes"
     : !interview
       ? "Save prep session"
       : later
@@ -172,6 +169,7 @@ export function eventForm(app, kind, invite = null, event = null) {
     source +
     title +
     before +
+    (interview && !editing ? '<small>Past interviews are saved as completed once their end time has passed.</small>' : '') +
     limits +
     extra +
     '<div class="actions">' +

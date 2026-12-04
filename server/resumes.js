@@ -12,8 +12,10 @@ import {
   choice,
 } from "./common.js";
 
+import { readDocx, docxMime } from "../shared/docx.js";
+
 const LIMIT = 8 * 1024 * 1024;
-const COLUMNS = "id,label,content,filename,bytes,created,kind";
+const COLUMNS = "id,label,content,filename,bytes,created,kind,CASE WHEN storage_key LIKE 'docx/%' THEN 'docx' ELSE 'pdf' END AS format";
 export async function listResumes(ctx, params) {
   const q = field(params.get("q"), "résumé search", 180).toLowerCase();
   const limit = Math.min(
@@ -72,34 +74,39 @@ export async function readResumeForm(req) {
   }
   return form;
 }
-export async function readResumePdf(file) {
+export async function readDocumentFile(file) {
   if (!file || typeof file.arrayBuffer !== "function" || !file.size)
     return null;
-  if (file.size > LIMIT) reject(413, "Choose a PDF of 8 MB or less.");
+  if (file.size > LIMIT) reject(413, "Choose a PDF or DOCX of 8 MB or less.");
   const buffer = new Uint8Array(await file.arrayBuffer());
-  if (new TextDecoder().decode(buffer.subarray(0, 5)) !== "%PDF-")
-    reject(400, "The file must be a PDF.");
+
   const filename =
     String(file.name || "resume.pdf")
       .split(/[\\/]/)
       .at(-1)
       .replace(/[\x00-\x1f\x7f]/g, "")
       .slice(0, 160) || "resume.pdf";
-  return { buffer, filename };
+  if (new TextDecoder().decode(buffer.subarray(0, 5)) === "%PDF-")
+    return {buffer, filename, format:"pdf", mime:"application/pdf"};
+  if (/\.docx$/i.test(filename)) {
+    try { await readDocx(buffer); } catch { reject(400,"Choose a readable, unencrypted DOCX document."); }
+    return {buffer, filename, format:"docx", mime:docxMime};
+  }
+  reject(400, "The file must be a PDF or DOCX.");
 }
 export async function uploadResume(ctx, req) {
   const form = await readResumeForm(req);
   const label = field(form.get("label"), "a version name", 120, true);
   const content = field(form.get("content"), "résumé text", 24000);
-  const pdf = await readResumePdf(form.get("file"));
-  if (!pdf && !content) reject(400, "Attach a PDF or enter the résumé text.");
+  const pdf = await readDocumentFile(form.get("file"));
+  if (!pdf && !content) reject(400, "Attach a PDF or DOCX, or enter the résumé text.");
   const id = newId();
-  const key = pdf ? "resumes/" + newId() : "";
+  const key = pdf ? (pdf.format === "docx" ? "docx/" : "resumes/") + newId() : "";
   const bytes = pdf?.buffer.byteLength ?? 0;
   const filename = pdf?.filename ?? "";
   if (pdf) {
     await ctx.bucket.put(key, pdf.buffer, {
-      httpMetadata: { contentType: "application/pdf" },
+      httpMetadata: { contentType: pdf.mime },
     });
   }
   try {
@@ -141,14 +148,26 @@ export async function downloadResume(ctx, id, preview = false) {
   if (!v?.storage_key) missing();
   const obj = await ctx.bucket.get(v.storage_key);
   if (!obj) missing();
+  const word = v.storage_key.startsWith("docx/");
   return new Response(obj.body, {
     headers: {
-      "content-type": "application/pdf",
-      "content-disposition": `${preview ? "inline" : "attachment"}; filename="document.pdf"; filename*=UTF-8''${encodeURIComponent(v.filename).replace(/'/g, "%27")}`,
+      "content-type": word ? docxMime : "application/pdf",
+      "content-disposition": `${preview && !word ? "inline" : "attachment"}; filename="document.${word ? "docx" : "pdf"}"; filename*=UTF-8''${encodeURIComponent(v.filename).replace(/'/g, "%27")}`,
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
     },
   });
+}
+export async function renameDocument(ctx, id, data) {
+  const label = field(data.label, "a version name", 120, true);
+  const saved = await run(ctx, "UPDATE resume_versions SET label=? WHERE owner=? AND id=? AND label=?",
+    label,ctx.owner,id,field(data.previousLabel,"the previous name",120,true));
+  if (!saved.meta.changes) {
+    const current = await first(ctx, "SELECT label FROM resume_versions WHERE owner=? AND id=?",ctx.owner,id);
+    if (!current) missing();
+    if (current.label !== label) reject(409,"This version was renamed elsewhere. Reopen it to see the new name.");
+  }
+  return json({id,label});
 }
 export async function deleteResume(ctx, id) {
   const file = await first(

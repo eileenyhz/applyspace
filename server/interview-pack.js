@@ -86,13 +86,13 @@ export async function interviewPack(ctx, id, params, siteOrigin) {
   // The locked version ID is the only library version eligible for export.
   const resume = packet?.resume;
   const version = resume?.id ? await first(ctx,
-    "SELECT content,filename,storage_key<>'' AS has_file FROM resume_versions WHERE owner=? AND id=?",
+    "SELECT content,filename,storage_key LIKE 'docx/%' AS is_word,storage_key<>'' AS has_file FROM resume_versions WHERE owner=? AND id=?",
     ctx.owner, resume.id) : null;
-  const resumeFile = version?.has_file ? { id: resume.id, filename: version.filename } : null;
+  const resumeFile = version?.has_file ? { id: resume.id, filename: version.filename, ...(version.is_word ? {format:"docx"} : {}) } : null;
   // These are current role attachments. Only the résumé ID in the locked
   // packet is evidence of the version confirmed as submitted.
   const supportingRows = await rows(ctx,
-    `SELECT r.id,r.label,r.filename FROM application_files f JOIN resume_versions r
+    `SELECT r.id,r.label,r.filename,CASE WHEN r.storage_key LIKE 'docx/%' THEN 'docx' ELSE 'pdf' END AS format FROM application_files f JOIN resume_versions r
       ON r.owner=f.owner AND r.id=f.resume_id
       WHERE f.owner=? AND f.application_id=? AND r.kind='support' AND r.storage_key<>'' AND r.id<>?
       ORDER BY r.created,r.id`,
@@ -103,10 +103,10 @@ export async function interviewPack(ctx, id, params, siteOrigin) {
   const transcript = !resume?.content && version?.filename ? version.content : "";
   const resumeEvidence = [];
   if (resume?.label) resumeEvidence.push("Confirmed version: " + resume.label);
-  if (resumeFile) resumeEvidence.push("Original PDF: " + resumeFile.filename);
+  if (resumeFile) resumeEvidence.push("Original file: " + resumeFile.filename);
   if (resume?.content) resumeEvidence.push("Text saved at submission:\n" + resume.content);
-  else if (transcript) resumeEvidence.push("Text confirmed after locking, for this same PDF:\n" + transcript);
-  else if (resumeFile) resumeEvidence.push("No reviewed transcript. Use the original PDF pages if readable.");
+  else if (transcript) resumeEvidence.push("Text confirmed after locking, for this same file:\n" + transcript);
+  else if (resumeFile) resumeEvidence.push("No reviewed transcript. Consult the included document if available.");
   const hasResumeEvidence = resume?.content || transcript || resumeFile;
   sections.push(section("RESUME", "Submitted résumé", hasResumeEvidence && resumeEvidence.join("\n\n"),
     resume

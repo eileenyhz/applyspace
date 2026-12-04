@@ -67,9 +67,10 @@ export function openLocalStorage(dir) {
   const blobDir = join(dir, "files");
   mkdirSync(blobDir, { recursive: true });
   function filename(key) {
-    if (!/^resumes\/[0-9a-f-]{36}$/.test(key))
+    if (!/^(?:resumes|docx)\/[0-9a-f-]{36}$/.test(key))
       throw new Error("Invalid document reference");
-    return join(blobDir, key.slice(8));
+    const [format, id] = key.split("/");
+    return join(blobDir, format === "docx" ? id + ".docx" : id);
   }
   const BUCKET = {
     put: (key, bytes) => writeFile(filename(key), bytes, { flag: "wx" }),

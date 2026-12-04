@@ -28,7 +28,7 @@ function packDocuments(pack) {
 function documentChoices(files) {
   const supporting = files.filter(file => file.kind === "support");
   const resume = files.find(file => file.kind === "resume");
-  return `${resume ? `<label class="check"><input type="checkbox" name="includeResume" data-pack-file value="${e(resume.id)}" checked><span>Submitted résumé PDF <strong>${e(resume.filename)}</strong><small>Saved résumé text is always included.</small></span></label>` : ""}
+  return `${resume ? `<label class="check"><input type="checkbox" name="includeResume" data-pack-file value="${e(resume.id)}" checked><span>Submitted résumé <strong>${e(resume.filename)}</strong><small>Saved résumé text is always included.</small></span></label>` : ""}
     ${supporting.length ? `<fieldset><legend>Supporting documents</legend>
       <p>These files are attached to this role. Their submission status is unconfirmed.</p>
       ${supporting.map(file => `<label class="check"><input type="checkbox" name="includeSupport" data-pack-file value="${e(file.id)}" checked><span>${e(file.filename)}</span></label>`).join("")}</fieldset>` : ""}`;
@@ -41,6 +41,7 @@ function packContents(pack, invitationId, files) {
     <label>Interview prompt<textarea readonly rows="3" data-pack-prompt>${e(pack.prompt)}</textarea></label>
     ${missing.length ? `<p class="notice"><strong>Missing from this record</strong><br>${e(missing.map((section) => section.title).join(", "))}</p>` : ""}
     <div class="pack-controls">
+      ${files.some(f=>f.format==="docx") ? "<small>Word files are included as document text. Download the original for images and formatting.</small>" : ""}
       ${documentChoices(files)}
       ${invitationId ? '<label class="check"><input type="checkbox" name="includeInvitation"><span>Include full invitation message<small>May include contact details or meeting links.</small></span></label>' : ""}
     </div>

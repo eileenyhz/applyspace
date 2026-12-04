@@ -13,9 +13,9 @@ import {
   statement,
   timestamp,
 } from "./common.js";
-import { readResumeForm, readResumePdf } from "./resumes.js";
+import { readResumeForm, readDocumentFile } from "./resumes.js";
 
-const linkedVersions = `SELECT r.id,r.label,r.filename,r.bytes,r.created,r.kind
+const linkedVersions = `SELECT r.id,r.label,r.filename,r.bytes,r.created,r.kind,CASE WHEN r.storage_key LIKE 'docx/%' THEN 'docx' ELSE 'pdf' END AS format
   FROM application_files f JOIN resume_versions r
     ON r.owner=f.owner AND r.id=f.resume_id
   WHERE f.owner=? AND f.application_id=?`;
@@ -33,7 +33,7 @@ async function acceptExisting(ctx, appId, file, revision, kind) {
   if (file.kind !== kind)
     reject(
       409,
-      "This PDF is already attached with a different type. Open the existing attachment to change its type.",
+      "This file is already attached with a different type. Open the existing attachment to change its type.",
     );
   if (revision !== null) {
     if (file.kind !== "resume")
@@ -75,12 +75,12 @@ export async function attachRoleFile(ctx, appId, req) {
   const revision = select
     ? positiveRevision(Number(form.get("revision")))
     : null;
-  const pdf = await readResumePdf(form.get("file"));
-  if (!pdf) reject(400, "Choose a résumé PDF.");
+  const pdf = await readDocumentFile(form.get("file"));
+  if (!pdf) reject(400, "Choose a PDF or DOCX file.");
   const label =
     field(form.get("label"), "a version name", 120) ||
     pdf.filename
-      .replace(/\.pdf$/i, "")
+      .replace(/\.(pdf|docx)$/i, "")
       .trim()
       .slice(0, 120) ||
     "Résumé";
@@ -95,12 +95,12 @@ export async function attachRoleFile(ctx, appId, req) {
   if (select && (app.packet || app.revision !== revision)) conflict();
 
   const id = newId();
-  const key = "resumes/" + id;
+  const key = (pdf.format === "docx" ? "docx/" : "resumes/") + id;
   const created = timestamp();
   const bytes = pdf.buffer.byteLength;
   try {
     await ctx.bucket.put(key, pdf.buffer, {
-      httpMetadata: { contentType: "application/pdf" },
+      httpMetadata: { contentType: pdf.mime },
     });
     // The version, its role link and optional draft selection commit in one batch.
     const result = await ctx.db.batch([
@@ -153,7 +153,7 @@ export async function attachRoleFile(ctx, appId, req) {
     ]);
     if (result[0].meta.changes)
       return json(
-        { id, label, filename: pdf.filename, bytes, created, kind },
+        { id, label, filename: pdf.filename, bytes, created, kind, format:pdf.format },
         201,
       );
   } catch (error) {

@@ -164,7 +164,7 @@ export function library(versions, data, query, kind = "resume") {
     `<label class="library-kind">File type <select id="library-kind">${options({ resume: "Résumés", support: "Supporting documents", all: "All files" }, kind)}</select></label>` +
     versionTools(data, query) +
     (versions.length
-      ? `<div class="version-grid">${versions.map((v) => `<section class="panel version"><div class="version-top"><span class="eyebrow">${v.kind === "support" ? "Supporting document" : v.filename ? "PDF version" : "Text version"}</span>${icon("resumes")}</div>${paper(v.label, v.content, v.filename)}<div class="version-foot"><small>Saved ${formatDay(v.created)}</small><div class="actions">${button("View version", "resume", "", idAttr(v.id))}${button("Delete", "delete-resume", "quiet", idAttr(v.id))}</div></div></section>`).join("")}</div>`
+      ? `<div class="version-grid">${versions.map((v) => `<section class="panel version"><div class="version-top"><span class="eyebrow">${v.kind === "support" ? "Supporting document" : v.filename ? (v.format === "docx" ? "DOCX version" : "PDF version") : "Text version"}</span>${icon("resumes")}</div>${paper(v.label, v.content, v.filename)}<div class="version-foot"><small>Saved ${formatDay(v.created)}</small><div class="actions">${button("View version", "resume", "", idAttr(v.id))}${button("Delete", "delete-resume", "quiet", idAttr(v.id))}</div></div></section>`).join("")}</div>`
       : empty(
           query
             ? "No matching files"
@@ -175,7 +175,7 @@ export function library(versions, data, query, kind = "resume") {
             ? "Try another name."
             : kind === "support"
               ? "Attach a supporting document to a role to find it here."
-              : "Upload a PDF or save the résumé text. Give each version a name you’ll recognize.",
+              : "Upload a PDF or DOCX, or save the résumé text. Give each version a name you’ll recognize.",
           query || kind === "support"
             ? ""
             : button("Add résumé version", "upload", "primary"),

@@ -123,7 +123,7 @@ export function sourceButton(a) {
   return button("Saved posting", "posting", "", idAttr(a.id));
 }
 export function paper(label, content, filename) {
-  return `<article class="paper"><span class="paper-line"></span><span class="eyebrow">Résumé</span><h2>${e(label)}</h2>${filename ? '<p class="file-name">' + e(filename) + "</p>" : ""}<div class="paper-body">${e(content || "Open the attached PDF to read this version.")}</div></article>`;
+  return `<article class="paper"><span class="paper-line"></span><span class="eyebrow">Résumé</span><h2>${e(label)}</h2>${filename ? '<p class="file-name">' + e(filename) + "</p>" : ""}<div class="paper-body">${e(content || "Open the attached file to read this version.")}</div></article>`;
 }
 export function packetStep(a, current) {
   const l = [
@@ -172,9 +172,10 @@ export function apiPath(route, params = {}) {
   return u.pathname + u.search;
 }
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, overlapIds = []) {
     super(message);
     this.status = status;
+    this.overlapIds = overlapIds;
   }
 }
 let pageWorkspace;
@@ -200,6 +201,7 @@ async function checkedFetch(route, init, params) {
     throw new HttpError(
       response.status,
       error?.error || "Session unavailable. Reload and sign in to ApplySpace.",
+      error?.overlapIds,
     );
   }
   return response;
@@ -209,7 +211,7 @@ export async function resumePdf(id) {
     method: "GET",
     credentials: "same-origin",
     cache: "no-store",
-    headers: { accept: "application/pdf" },
+    headers: { accept: "*/*" },
   });
   return response.blob();
 }
