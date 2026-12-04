@@ -10,20 +10,21 @@ export function documentView(
   if (!v) return '<p class="notice">No résumé recorded.</p>';
   const kind = v.kind || "resume";
   const title = e(v.label || v.filename);
-  const preview = v.filename
+  const word = v.format === "docx";
+  const preview = word ? `<p class="muted">Word document · ${e(v.filename)}</p><a class="btn" href="${fileUrl(v.id)}" download>Download DOCX</a>` : v.filename
     ? `<iframe width="100%" height="380" title="PDF preview: ${title}" src="${fileUrl(v.id)}?preview=1"></iframe>
     <div class="actions"><a class="btn" href="${fileUrl(v.id)}?preview=1" target="_blank" rel="noopener">Open PDF</a><a class="btn" href="${fileUrl(v.id)}" download>Download PDF</a></div>`
     : "";
   const content = v.content
-    ? `<h3>${transcribedLater ? "PDF text verified after submission" : v.filename ? "Verified résumé text" : "Résumé text"}</h3><p class="source-text">${e(v.content)}</p>`
+    ? `<h3>${transcribedLater ? "Document text verified after submission" : v.filename ? "Verified résumé text" : "Résumé text"}</h3><p class="source-text">${e(v.content)}</p>`
     : v.filename && kind === "resume"
-      ? `<details data-doc-text-panel><summary>Add verified PDF text</summary><p>Check the wording against the PDF to use it for comparison and interview quotes.</p><button class="btn" type="button" data-doc-extract>Read text from PDF</button><label class="field-label">PDF text<textarea data-doc-text maxlength="24000" rows="6" placeholder="Read or paste text from the PDF"></textarea></label><label class="check"><input type="checkbox" data-doc-verified> I checked this wording against the PDF.</label><button type="button" class="btn primary" data-doc-confirm>Confirm text</button></details>`
+      ? `<details data-doc-text-panel><summary>Add verified document text</summary><p>Check the wording against the original file to use it for comparison and interview quotes.</p><button class="btn" type="button" data-doc-extract>Read text from file</button><label class="field-label">Document text<textarea data-doc-text maxlength="24000" rows="6" placeholder="Read or paste text from the file"></textarea></label><label class="check"><input type="checkbox" data-doc-verified> I checked this wording against the file.</label><button type="button" class="btn primary" data-doc-confirm>Confirm text</button></details>`
       : "";
   const typeAction =
     !locked && showType && v.filename
       ? `<details><summary>File type</summary><p>${kind === "support" ? "Supporting document" : "Résumé"}</p><button class="btn" type="button" data-doc-kind="${kind === "support" ? "resume" : "support"}">${kind === "support" ? "Move to résumés" : "Move to supporting documents"}</button></details>`
       : "";
-  return `<section class="stack document-reader" data-document="${e(v.id)}" data-locked="${locked ? 1 : 0}" data-label="${title}" data-filename="${e(v.filename || "")}" data-kind="${e(kind)}" data-show-type="${showType ? 1 : 0}"><h2>${title}</h2>${preview}${content}${typeAction}<p class="muted file-progress" role="status" data-doc-status></p></section>`;
+  return `<section class="stack document-reader" data-document="${e(v.id)}" data-locked="${locked ? 1 : 0}" data-label="${title}" data-filename="${e(v.filename || "")}" data-format="${word ? "docx" : "pdf"}" data-kind="${e(kind)}" data-show-type="${showType ? 1 : 0}"><h2>${title}</h2>${preview}${content}${typeAction}${!locked && showType ? `<details><summary>Rename version</summary><label>Version name<input data-doc-name maxlength="120" value="${title}"></label><button class="btn" type="button" data-doc-rename>Save name</button></details>` : ""}<p class="muted file-progress" role="status" data-doc-status></p></section>`;
 }
 
 function choices(side) {
@@ -149,7 +150,7 @@ export function mountDocumentTools({ onChoose, onChanged, onError }) {
   });
   document.addEventListener("click", async (ev) => {
     const control = ev.target.closest(
-      "[data-doc-use],[data-doc-page],[data-doc-extract],[data-doc-confirm],[data-doc-kind]",
+      "[data-doc-use],[data-doc-page],[data-doc-extract],[data-doc-confirm],[data-doc-kind],[data-doc-rename]",
     );
     if (!control || control.disabled) return;
     const side = control.closest("[data-doc-side]"),
@@ -168,14 +169,17 @@ export function mountDocumentTools({ onChoose, onChanged, onError }) {
       }
       const id = doc.dataset.document,
         status = doc.querySelector("[data-doc-status]");
-      if (control.hasAttribute("data-doc-extract")) {
+      if (control.hasAttribute("data-doc-rename")) {
+        await api(base(id), {method:"PATCH",data:{label:doc.querySelector("[data-doc-name]").value, previousLabel:doc.dataset.label}});
+        await onChanged("rename");
+      } else if (control.hasAttribute("data-doc-extract")) {
         const input = doc.querySelector("[data-doc-text]");
         if (input.value.trim()) {
           status.textContent =
-            "Clear the existing text before reading from the PDF again.";
+            "Clear the existing text before reading from the file again.";
           return;
         }
-        status.textContent = "Reading PDF…";
+        status.textContent = "Reading document…";
         const result = await api(base(id) + "/extract", {
           method: "POST",
           data: {},
@@ -194,7 +198,7 @@ export function mountDocumentTools({ onChoose, onChanged, onError }) {
           !doc.querySelector("[data-doc-verified]").checked
         ) {
           status.textContent =
-            "Enter the text and confirm you checked it against the PDF.";
+            "Enter the text and confirm you checked it against the file.";
           return;
         }
         const result = await api(base(id) + "/transcript", {
@@ -206,7 +210,7 @@ export function mountDocumentTools({ onChoose, onChanged, onError }) {
           {
             id,
             label: doc.dataset.label,
-            filename: doc.dataset.filename,
+            filename: doc.dataset.filename, format: doc.dataset.format,
             kind: doc.dataset.kind,
             content: result.content,
           },

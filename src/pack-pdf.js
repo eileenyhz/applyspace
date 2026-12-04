@@ -1,4 +1,5 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
+import { readDocx } from "../shared/docx.js";
 import { createUnicodeWriter } from "./pack-unicode.js";
 
 const width = 612, height = 792, margin = 48;
@@ -95,6 +96,18 @@ export async function renderInterviewPack(pack, selection = []) {
   }
   const appendices = [];
   for await (const file of selection ?? []) {
+    if (file.format === "docx") {
+      try {
+        const text = await readDocx(file.bytes);
+        if (!text || text.length > 150000) throw new Error("Word text unavailable");
+        appendices.push({kind:file.kind, filename:file.filename, sourceId:file.sourceId, text});
+      } catch {
+        const error = new Error("Could not include text from “" + file.filename + "”. Download the original or export without it.");
+        error.fileId = file.id;
+        throw error;
+      }
+      continue;
+    }
     const pages = await copyOriginalPages(pdf, file);
     // Keep only the copied pages; the input bytes and parsed source can be released.
     appendices.push({ kind: file.kind, filename: file.filename, sourceId: file.sourceId, pages });
@@ -156,7 +169,7 @@ export async function renderInterviewPack(pack, selection = []) {
   await paragraph(`${pack.role}  ·  ${pack.company}`, { font: bold, size: 14, leading: 21 });
   await paragraph(`Application ${pack.code}`, { size: 10, leading: 16, color: secondary });
   if (pack.resumeFile && !appendices.some(file => file.kind === "resume"))
-    await paragraph("Original résumé PDF omitted from this export.", { size: 10, leading: 16, color: secondary });
+    await paragraph("Original résumé file omitted from this export.", { size: 10, leading: 16, color: secondary });
   await section("PROMPT", "Instructions for the AI assistant", pack.prompt);
   for (const item of pack.sections)
     await section(`[${item.id}]`, item.title, item.text, item.id === "LINK");
@@ -170,15 +183,22 @@ export async function renderInterviewPack(pack, selection = []) {
       rangeLabels.push({ page, y });
       y -= 20;
     }
-    let firstPage = pdf.getPageCount() + 1;
+
     for (const [i, file] of appendices.entries()) {
-      const lastPage = firstPage + file.pages.length - 1;
+      const firstPage = pdf.getPageCount() + 1;
+      if (file.pages) for (const copy of file.pages) pdf.addPage(copy);
+      else {
+        pageStart();
+        await paragraph(file.filename, {font:bold,size:14,leading:21});
+        await paragraph("Text from Word document", {color:secondary});
+        await paragraph(file.text);
+      }
+      const lastPage = pdf.getPageCount();
       const pages = firstPage === lastPage ? `PDF page ${firstPage}` : `PDF pages ${firstPage}–${lastPage}`;
       const role = file.kind === "resume" ? "Confirmed résumé" : "Supporting document on file";
       const label = rangeLabels[i];
       label.page.drawText(`${role} · ${pages}`, { x: margin, y: label.y, size: 9.5, font: body, color: secondary });
-      for (const copy of file.pages) pdf.addPage(copy);
-      firstPage = lastPage + 1;
+
     }
   }
   await unicode.finish();

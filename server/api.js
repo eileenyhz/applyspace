@@ -10,6 +10,7 @@ import {
 } from "./common.js";
 import {
   createApp,
+  editApplication,
   listApps,
   details,
   saveDraft,
@@ -23,8 +24,9 @@ import {
   uploadResume,
   downloadResume,
   deleteResume,
+  renameDocument,
 } from "./resumes.js";
-import { addEvent, changeEvent, listEvents } from "./events.js";
+import { addEvent, changeEvent, deleteEvent, listEvents } from "./events.js";
 import { addPoint, editPoint, generate } from "./briefs.js";
 import {
   listInvites,
@@ -183,6 +185,7 @@ export async function handleApi(req, env, platformAccount, auth = hostedAuth) {
           return await createApp(ctx, await readJson(req, 320000));
       } else if (path.length === 2 && id) {
         if (method === "GET") return await details(ctx, id);
+        if (method === "PATCH") return await editApplication(ctx, id, await readJson(req, 320000));
         if (method === "DELETE")
           return await deleteApp(ctx, id, await readJson(req));
       } else if (path.length === 3 && method === "POST") {
@@ -209,6 +212,7 @@ export async function handleApi(req, env, platformAccount, auth = hostedAuth) {
         return await oneResume(ctx, id);
       if (path.length === 1 && method === "POST")
         return await uploadResume(ctx, req);
+      if (path.length === 2 && method === "PATCH") return await renameDocument(ctx,id,await readJson(req));
       if (path.length === 2 && method === "DELETE")
         return await deleteResume(ctx, id);
       if (path.length === 3 && op === "file" && method === "GET")
@@ -229,6 +233,7 @@ export async function handleApi(req, env, platformAccount, auth = hostedAuth) {
         return await listEvents(ctx, url.searchParams);
       if (path.length === 2 && method === "PATCH")
         return await changeEvent(ctx, id, await readJson(req));
+      if (path.length === 2 && method === "DELETE") return await deleteEvent(ctx, id, await readJson(req));
     }
     if (resource === "points" && path.length === 2 && method === "PATCH")
       return await editPoint(ctx, id, await readJson(req));
@@ -243,6 +248,7 @@ export async function handleApi(req, env, platformAccount, auth = hostedAuth) {
       );
     return json(
       {
+        ...(error instanceof ApiError && error.overlapIds ? { overlapIds: error.overlapIds } : {}),
         error:
           error instanceof ApiError
             ? error.message

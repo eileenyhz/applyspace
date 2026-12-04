@@ -20,6 +20,7 @@ import {
   back,
   stages,
   outcomes,
+  modes,
   options,
   formatDay,
   formatTime,
@@ -133,9 +134,21 @@ function notify(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("show"), 3800);
 }
+let initialModalValues = "";
+function modalValues() {
+  const form = modal.querySelector("form");
+  return form ? JSON.stringify(Array.from(new FormData(form), ([key,value]) =>
+    [key, typeof value === "string" ? value : value.name ? [value.name,value.size,value.lastModified] : null])) : "";
+}
+function dismissModal() {
+  if (modalValues() !== initialModalValues && !window.confirm("Discard your unsaved changes?")) return;
+  modal.close();
+}
+modal.addEventListener("cancel", ev => { ev.preventDefault(); dismissModal(); });
 function openModal(title, html) {
   if (modal.open) modal.close();
   modal.innerHTML = `<header><h2 id="dialog-title">${e(title)}</h2><button type="button" class="icon-btn" data-act="close" aria-label="Close dialog">${icon("close")}</button></header><div class="dialog-body">${html}</div>`;
+  initialModalValues = modalValues();
   modal.showModal();
 }
 function showError(err, form) {
@@ -374,8 +387,8 @@ function flushAngle(form) {
 }
 function uploadModal() {
   openModal(
-    "Add résumé version",
-    `<form class="form" data-form="upload"><label>Version name<input name="label" required maxlength="120" placeholder="e.g. Product résumé · v2"></label><label>PDF file <span class="muted">Up to 8 MB</span><input type="file" name="file" accept=".pdf,application/pdf"></label><label>Résumé text<textarea name="content" maxlength="24000" rows="6" placeholder="Paste your résumé or its key project descriptions"></textarea></label><p class="muted">Save a PDF, text, or both. Text lets you compare versions and cite project details.</p>${submit("Save version")}</form>`,
+    "Add to résumé library",
+    `<form class="form" data-form="upload"><label>Version name<input name="label" required maxlength="120" placeholder="e.g. Product résumé · v2"></label><label>PDF or DOCX <span class="muted">Up to 8 MB</span><input type="file" name="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><label>Résumé text<textarea name="content" maxlength="24000" rows="6" placeholder="Paste your résumé or its key project descriptions"></textarea></label><p class="muted">Save a reusable version to your library. Choose “Use version” in Materials to select it for this application.</p>${submit("Save version")}</form>`,
   );
 }
 async function attachRoleFile(zone, files) {
@@ -400,10 +413,10 @@ async function attachRoleFile(zone, files) {
   for (const input of inputs) input.disabled = true;
   try {
     if (kind === "resume" && files.length !== 1)
-      throw new HttpError(400, "Choose one résumé PDF at a time.");
+      throw new HttpError(400, "Choose one résumé file at a time.");
     for (const file of files) {
       if (!file.size || file.size > 8 * 1024 * 1024)
-        throw new HttpError(400, file.name + " must be a nonempty PDF up to 8 MB.");
+        throw new HttpError(400, file.name + " must be a nonempty PDF or DOCX up to 8 MB.");
       const body = new FormData();
       body.set("file", file);
       body.set("kind", kind);
@@ -474,7 +487,7 @@ function eventModal(app, kind, invite = null, event = null) {
   pendingEvent = { app, kind, invite, event };
   openModal(
     event
-      ? "Reschedule event"
+      ? event.status === "cancelled" ? "Schedule interview again" : "Edit event"
       : kind === "prep"
         ? "Schedule prep"
         : "Add interview round",
@@ -582,6 +595,16 @@ async function act(target) {
     case "supplement-posting":
       openModal("Add saved posting", postingSupplementForm(active));
       return;
+    case "edit-application":
+      openModal("Edit application details", `<form class="form" data-form="edit-application">
+        <label>Company<input required name="company" maxlength="100" value="${e(active.company)}"></label>
+        <label>Role<input required name="role" maxlength="150" value="${e(active.role)}"></label>
+        <label>Location<input name="location" maxlength="180" value="${e(active.location)}"></label>
+        <label>Work arrangement<select name="workMode">${options(Object.fromEntries(modes.map(m=>[m,m])),active.work_mode)}</select></label>
+        <label>Posting source<input name="source" maxlength="1200" value="${e(active.source)}"></label>
+        <label>Job description<textarea name="posting" maxlength="24000" rows="6" ${active.submitted ? "" : "required"}>${e(active.posting)}</textarea></label>
+        ${active.packet ? '<small>Quick Recall keeps the original submitted snapshot.</small>' : ""}${submit("Save changes")}</form>`);
+      return;
     case "read-supplemental":
       openModal(
         "Job description added after confirmation",
@@ -589,7 +612,7 @@ async function act(target) {
       );
       return;
     case "close":
-      modal.close();
+      dismissModal();
       return;
     case "reload":
       if (modal.open) modal.close();
@@ -733,8 +756,9 @@ async function act(target) {
       if (name === "compare-use") go("angle/" + active.id);
       else await render();
       return;
+    case "current-posting":
     case "posting": {
-      const p = active.packet || active;
+      const p = name === "current-posting" ? active : active.packet || active;
       const url = safeURL(p.source);
       const original = p.originalPosting || p.original_posting;
       const edited = original && original !== p.posting;
@@ -806,7 +830,7 @@ async function act(target) {
         "applications/" + encodeURIComponent(target.dataset.app),
       );
       const event = app.events.find((ev) => ev.id === id);
-      if (!event || event.status !== "scheduled") {
+      if (!event || (event.status === "cancelled" && app.stage === "result")) {
         await render();
         notify("This event is no longer scheduled.");
         return;
@@ -832,11 +856,30 @@ async function act(target) {
         `<p>The event will be marked cancelled in the application file.</p><div class="actions">${button("Cancel event", "cancel-confirm", "danger", 'data-id="' + e(id) + '"')}${button("Keep event", "close")}</div>`,
       );
       return;
-    case "cancel-confirm":
     case "complete-event":
+    case "delete-event": {
+      const event = active.events.find(ev => ev.id === id);
+      if (!event) return;
+      const removing = name === "delete-event";
+      openModal(removing ? "Delete this event?" : "Mark event complete?",
+        "<p>" + e(event.title) + " · " + e(formatDay(event.starts)) + "</p><div class='actions'>" +
+        button(removing ? "Delete event" : "Confirm completion", removing ? "delete-event-confirm" : "complete-confirm",
+          removing ? "danger" : "primary", 'data-id="' + e(id) + '"') + button("Go back","close") + "</div>");
+      return;
+    }
+    case "delete-event-confirm": {
+      const {starts,ends,status} = active.events.find(ev=>ev.id===id);
+      await api("events/"+id,{method:"DELETE",data:{starts,ends,status}});
+      modal.close();
+      await render();
+      return;
+    }
+    case "undo-event":
+    case "cancel-confirm":
+    case "complete-confirm":
       await api("events/" + id, {
         method: "PATCH",
-        data: { status: name === "cancel-confirm" ? "cancelled" : "completed" },
+        data: { status: name === "undo-event" ? "scheduled" : name === "cancel-confirm" ? "cancelled" : "completed" },
       });
       if (modal.open) modal.close();
       await render();
@@ -911,6 +954,12 @@ async function submitted(form) {
     case "account-login":
     case "account-register":
       await signInToWorkspace(form.dataset.form.slice("account-".length), data);
+      return;
+    case "edit-application":
+      await api("applications/" + active.id,{method:"PATCH",data:{...data,revision:active.revision}});
+      modal.close();
+      await render();
+      notify("Application details updated");
       return;
     case "supplement-posting":
       await api("applications/" + active.id + "/posting", {
@@ -994,20 +1043,13 @@ async function submitted(form) {
     }
     case "upload": {
       const origin = route();
-      const v = await api("resumes", { method: "POST", data: fd });
+      await api("resumes", { method: "POST", data: fd });
       Object.assign(origin.view === "resumes" ? libraryFilter : versionFilter, {
         q: "",
         page: 1,
       });
       modal.close();
-      if (
-        origin.view === "materials" &&
-        origin.id === route().id &&
-        route().view === "materials" &&
-        active.id === origin.id
-      )
-        await saveDraft(v.id, active.draft_note);
-      notify("Résumé version saved");
+      notify("Version saved to the résumé library");
       await render();
       return;
     }
@@ -1059,8 +1101,9 @@ async function submitted(form) {
         await api("events/" + event.id, {
           method: "PATCH",
           data: {
-            starts,
-            minutes,
+            ...data, starts, minutes, finalRound: fd.has("finalRound"),
+            overlapIds: fd.has("confirmOverlap") ? pendingEvent.overlapIds : [],
+            revision: app.revision, previousStatus: event.status,
             previousStarts: event.starts,
             previousEnds: event.ends,
           },
@@ -1074,6 +1117,7 @@ async function submitted(form) {
             starts,
             minutes,
             finalRound: fd.has("finalRound"),
+            overlapIds: fd.has("confirmOverlap") ? pendingEvent.overlapIds : [],
             inviteId: invite?.id,
           },
         });
@@ -1082,6 +1126,7 @@ async function submitted(form) {
       notify(
         event
           ? "Event rescheduled"
+          : kind === "interview" && starts + minutes * 60000 <= Date.now() ? "Past interview saved as completed"
           : kind === "prep"
             ? "Prep session saved"
             : "Interview linked to " + app.company,
@@ -1146,6 +1191,11 @@ document.addEventListener("submit", async (ev) => {
   try {
     await submitted(form);
   } catch (error) {
+    form.querySelector("[data-overlap]")?.remove();
+    if (form.dataset.form === "event" && error.overlapIds?.length) {
+      pendingEvent.overlapIds = error.overlapIds;
+      form.querySelector(".actions").insertAdjacentHTML("beforebegin", '<label class="check" data-overlap><input type="checkbox" name="confirmOverlap"> Keep both interviews at this time</label>');
+    }
     showError(error, form);
   } finally {
     busyForms.delete(form);
@@ -1154,6 +1204,7 @@ document.addEventListener("submit", async (ev) => {
 });
 document.addEventListener("input", (ev) => {
   const field = ev.target;
+  if (field.form?.dataset.form === "event" && ["starts","minutes"].includes(field.name)) field.form.querySelector("[data-overlap]")?.remove();
   const intakeForm = field.form?.dataset.form;
   if (
     ["capture", "capture-confirm", "import-job", "log-applied"].includes(
@@ -1246,7 +1297,7 @@ mountDocumentTools({
   },
   onChanged: async (kind) => {
     if (kind === "transcript" && route().view === "compare") return;
-    if (kind === "kind" && modal.open) modal.close();
+    if (["kind","rename"].includes(kind) && modal.open) modal.close();
     await render();
   },
   onError: showError,

@@ -1,0 +1,1 @@
+ALTER TABLE `applications` ADD `search_text` text;

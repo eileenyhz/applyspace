@@ -70,7 +70,7 @@ const fileHeader = (a, title, step) =>
   packetStep(a, step);
 const fileDownload = (v) =>
   v?.filename
-    ? `<a class="btn" href="/api/resumes/${encodeURIComponent(v.id)}/file" download>Download PDF</a>`
+    ? `<a class="btn" href="/api/resumes/${encodeURIComponent(v.id)}/file" download>Download ${v.format === "docx" ? "DOCX" : "PDF"}</a>`
     : "";
 export { fileDownload };
 import { eventEditButton, pendingRoleInvitations } from "./interview.js";
@@ -83,7 +83,7 @@ export function eventList(a) {
       ? a.events
           .map(
             (ev) =>
-              `<div class="event-line"><span class="event-glyph ${ev.kind}">${icon(ev.kind === "prep" ? "calendar" : "inbox")}</span><div><b>${e(ev.title)}</b><small>${formatDay(ev.starts)} · ${formatTime(ev.starts)} · ${e(ev.status)}</small>${ev.contact ? "<small>" + e(ev.contact) + "</small>" : ""}${ev.note ? '<details><summary>Notes</summary><p class="source-text">' + e(ev.note) + "</p></details>" : ""}</div>${ev.status === "scheduled" ? `<div class="actions">${eventEditButton(ev, a.id)}${button("Complete", "complete-event", "quiet", idAttr(ev.id))}${button("Cancel", "cancel-event", "quiet", idAttr(ev.id))}</div>` : ""}</div>`,
+              `<div class="event-line"><span class="event-glyph ${ev.kind}">${icon(ev.kind === "prep" ? "calendar" : "inbox")}</span><div><b>${e(ev.title)}</b><small>${formatDay(ev.starts)} · ${formatTime(ev.starts)} · ${e(ev.status)}</small>${ev.contact ? "<small>" + e(ev.contact) + "</small>" : ""}${ev.note ? '<details><summary>Notes</summary><p class="source-text">' + e(ev.note) + "</p></details>" : ""}</div>${eventActions(ev, a)}</div>`,
           )
           .join("")
       : pending
@@ -91,20 +91,32 @@ export function eventList(a) {
         : '<p class="muted">No rounds or prep sessions scheduled.</p>')
   );
 }
+function eventActions(ev, app) {
+  const actions = [];
+  if (ev.status !== "cancelled" || app.stage !== "result") actions.push(eventEditButton(ev, app.id));
+  if (ev.status === "scheduled") {
+    if (ev.ends <= Date.now()) actions.push(button("Complete", "complete-event", "quiet", idAttr(ev.id)));
+    actions.push(button("Cancel", "cancel-event", "quiet", idAttr(ev.id)));
+  } else if (ev.status === "completed" && app.stage !== "result") {
+    actions.push(button("Undo completion", "undo-event", "quiet", idAttr(ev.id)));
+  }
+  actions.push(button("Delete", "delete-event", "quiet danger", idAttr(ev.id)));
+  return '<div class="actions">' + actions.join("") + '</div>';
+}
 function roleFileRow(a, file) {
   const download = "/api/resumes/" + encodeURIComponent(file.id) + "/file";
   const current = file.id === a.packet?.resume?.id
     ? "Submitted résumé"
     : file.id === a.draft_resume ? "Selected résumé" : "";
   const canSelect = file.kind !== "support" && !a.packet && a.draft_resume !== file.id;
-  return `<li><div class="role-document">${icon("resumes")}<div><a href="${download}" download>${e(file.filename)}</a><small>${current ? current + " · " : ""}${formatDay(file.created)} · ${Math.max(1, Math.round(file.bytes / 1024))} KB</small></div></div>
+  return `<li><div class="role-document">${icon("resumes")}<div><a href="${download}" download>${e(file.label || file.filename)}</a><small>${e(file.filename)} · ${current ? current + " · " : ""}${formatDay(file.created)} · ${Math.max(1, Math.round(file.bytes / 1024))} KB</small></div></div>
     <div class="actions">${button("Preview", "resume", "quiet", idAttr(file.id))}${canSelect ? button("Use in draft", "choose-resume", "quiet", idAttr(file.id)) : ""}${button("Remove", "unlink-file", "quiet", idAttr(file.id))}</div></li>`;
 }
 
 function roleFilePanel(a, kind) {
   const support = kind === "support";
   const title = support ? "Supporting documents" : "Résumé";
-  const picker = support ? "Choose supporting PDFs" : "Choose résumé PDF";
+  const picker = support ? "Choose supporting files" : "Choose résumé file";
   const files = (a.files || []).filter((file) => (file.kind || "resume") === kind);
   const selection = !support && !a.packet && !a.draft_resume
     ? '<label class="check"><input type="checkbox" name="select-draft-file" checked> Use this résumé in my draft</label>'
@@ -114,8 +126,8 @@ function roleFilePanel(a, kind) {
     : "";
   return `<section class="panel role-file-group" data-file-kind="${kind}" aria-labelledby="role-files-${kind}">
     <h2 id="role-files-${kind}">${title}</h2>${hint}
-    <label class="pdf-drop">${icon("upload")}<span><strong>${support ? "Drop supporting PDFs here" : "Drop a résumé PDF here"}</strong><small>${support ? "Cover letters, portfolios or other PDFs · 8 MB each" : "One résumé version · Up to 8 MB"}</small></span>
-    <span class="btn">${picker}</span><input id="role-upload-${kind}" class="drop-input" type="file" accept=".pdf,application/pdf" ${support ? "multiple " : ""}aria-label="${picker}" data-role-file="${kind}"></label>
+    <label class="pdf-drop">${icon("upload")}<span><strong>${support ? "Attach supporting files to this role" : "Attach a résumé to this role"}</strong><small>${support ? "PDF or DOCX · 8 MB each" : "PDF or DOCX · Up to 8 MB"}</small></span>
+    <span class="btn">${picker}</span><input id="role-upload-${kind}" class="drop-input" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${support ? "multiple " : ""}aria-label="${picker}" data-role-file="${kind}"></label>
     ${selection}<p role="status" aria-live="polite" class="file-progress"></p>
     ${files.length ? '<ul class="role-file-list">' + files.map((file) => roleFileRow(a, file)).join("") + "</ul>" : ""}
     </section>`;
@@ -138,10 +150,10 @@ export function overview(a) {
   return (
     back("applications", "Workspace") +
     heading(a.role, a.company + " · #" + a.code, packAction + recordAction) +
-    `<div class="split"><div class="stack"><section class="panel"><div class="panel-title"><h2>Application file</h2>${badge(a)}</div><dl class="facts"><div><dt>Captured</dt><dd>${formatDay(a.created)}</dd></div><div><dt>Work arrangement</dt><dd>${e(a.work_mode)}</dd></div>${a.location ? "<div><dt>Location</dt><dd>" + e(a.location) + "</dd></div>" : ""}${a.submitted ? "<div><dt>Submitted</dt><dd>" + formatDay(a.submitted) + "</dd></div>" : ""}</dl><div class="actions">${a.posting ? (a.packet && !a.packet.posting ? button("View added posting", "read-supplemental") : button("View posting", "posting")) : button("Add saved posting", "supplement-posting")}${a.packet ? link("Edit working draft", "materials/" + a.id) : ""}</div></section>
+    `<div class="split"><div class="stack"><section class="panel"><div class="panel-title"><h2>Application file</h2>${badge(a)}</div><dl class="facts"><div><dt>Captured</dt><dd>${formatDay(a.created)}</dd></div><div><dt>Work arrangement</dt><dd>${e(a.work_mode)}</dd></div>${a.location ? "<div><dt>Location</dt><dd>" + e(a.location) + "</dd></div>" : ""}${a.submitted ? "<div><dt>Submitted</dt><dd>" + formatDay(a.submitted) + "</dd></div>" : ""}</dl><div class="actions">${a.posting ? (a.packet && !a.packet.posting ? button("View added posting", "read-supplemental") : button("View posting", "current-posting")) : button("Add saved posting", "supplement-posting")}${a.packet ? link("Edit working draft", "materials/" + a.id) : ""}</div></section>
  ${roleFiles(a)}<section class="panel"><div class="panel-title"><h2>Interview rounds & prep</h2>${a.submitted && a.stage !== "result" ? button("Add round", "add-interview") + (!a.packet ? button("Schedule prep", "add-prep") : "") : ""}</div>${eventList(a)}</section></div>
  <aside class="stack"><section class="panel ${a.packet ? "archive" : "draft"}"><span class="eyebrow">${a.packet ? "Locked · as submitted" : a.submitted ? "Submission logged · résumé pending" : "Working draft"}</span><h2>${e(a.packet?.resume.label || (a.submitted ? "Submitted résumé unconfirmed" : "Application materials"))}</h2><p>${e(a.packet?.note || a.draft_note || "No application note saved.")}</p><div class="actions">${link(a.packet ? "Open submission" : "Prepare packet", (a.packet ? "record/" : "materials/") + a.id)}</div></section>
- <div class="panel"><h2>Manage application</h2><div class="actions">${a.submitted ? button("Update stage", "change-stage") : ""}${button("Delete file", "delete-app", "quiet danger")}</div></div></aside></div>`
+ <div class="panel"><h2>Manage application</h2><div class="actions">${button("Edit application details", "edit-application")}${a.submitted ? button("Update stage", "change-stage") : ""}${button("Delete file", "delete-app", "quiet danger")}</div></div></aside></div>`
   );
 }
 export function materials(a, versions, data = null, query = "") {
@@ -149,7 +161,7 @@ export function materials(a, versions, data = null, query = "") {
   return (
     fileHeader(a, "Application materials", 1) +
     versionTools(data, query) +
-    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button("Add version", "upload")}</div>${versions.length ? `<div class="version-grid compact">${versions.map((v) => `<article class="version panel ${selected?.id === v.id ? "chosen" : ""}" draggable="true" data-drag-version="${e(v.id)}"><div class="version-top"><span class="eyebrow">${v.filename ? "PDF" : "Text"} version</span>${icon("resumes")}</div><h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p><div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(selected?.id === v.id ? "Selected" : "Use version", "choose-resume", selected?.id === v.id ? "soft" : "", idAttr(v.id))}</div></article>`).join("")}</div>` : empty(query ? "No matching versions" : "Choose a résumé to send", query ? "Try another version name." : "Upload a PDF or save your résumé as text.", "", "resumes")}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${a.packet ? "Working edits stay separate from the submitted copy." : "Select a version or drop it here."}</p><div class="actions">${data?.total > 1 || query || versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
+    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button("Add to résumé library", "upload")}</div>${versions.length ? `<div class="version-grid compact">${versions.map((v) => `<article class="version panel ${selected?.id === v.id ? "chosen" : ""}" draggable="true" data-drag-version="${e(v.id)}"><div class="version-top"><span class="eyebrow">${v.filename ? (v.format === "docx" ? "DOCX" : "PDF") : "Text"} version</span>${icon("resumes")}</div><h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p><div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(selected?.id === v.id ? "Selected" : "Use version", "choose-resume", selected?.id === v.id ? "soft" : "", idAttr(v.id))}</div></article>`).join("")}</div>` : empty(query ? "No matching versions" : "Choose a résumé to send", query ? "Try another version name." : "Add a PDF, DOCX or text version to your library.", "", "resumes")}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${a.packet ? "Working edits stay separate from the submitted copy." : "Select a version or drop it here."}</p><div class="actions">${data?.total > 1 || query || versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
   );
 }
 

@@ -40,6 +40,7 @@ export const applications = sqliteTable(
     workMode: text("work_mode").notNull(),
     source: text("source").notNull(),
     sourceKey: text("source_key"),
+    searchText: text("search_text"),
     posting: text("posting").notNull(),
     originalPosting: text("original_posting"),
     stage: text("stage").notNull(),

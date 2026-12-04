@@ -35,6 +35,38 @@ export const STAGES = [
   "decision",
   "result",
 ];
+function foldSearch(text) {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+}
+function searchable(company, role, code) {
+  return foldSearch(company + " " + role + " #" + code);
+}
+
+// SQLite's built-in lower() only folds ASCII. Populate legacy records in bounded batches.
+async function indexLegacyApplications(ctx) {
+  for (;;) {
+    const old = await rows(ctx, "SELECT id,company,role,code FROM applications WHERE owner=? AND search_text IS NULL LIMIT 100", ctx.owner);
+    if (!old.length) return;
+    const keys = old.map(a => ({ id: a.id, value: searchable(a.company, a.role, a.code) }));
+    await run(ctx, `WITH keys AS (SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.value') AS folded FROM json_each(?))
+      UPDATE applications SET search_text=keys.folded FROM keys
+      WHERE applications.id=keys.id AND applications.owner=? AND applications.search_text IS NULL`, JSON.stringify(keys), ctx.owner);
+  }
+}
+export async function editApplication(ctx, id, data) {
+  const app = await getApp(ctx, id);
+  const company = field(data.company, "company", 100, true);
+  const role = field(data.role, "role", 150, true);
+  const source = field(data.source, "source", 1200);
+  field(data.posting, "job description", 24000, !app.submitted);
+  const posting = data.posting?.trim() ? data.posting : "";
+  requireChange(await run(ctx, `UPDATE applications SET company=?,role=?,location=?,work_mode=?,source=?,source_key=?,
+    original_posting=CASE WHEN original_posting IS NULL AND posting<>'' AND posting<>? THEN posting ELSE original_posting END,
+    posting=?,search_text=?,updated=?,revision=revision+1 WHERE owner=? AND id=? AND revision=?`,
+    company, role, field(data.location, "location", 180), choice(data.workMode, MODES, "work arrangement"),
+    source, sourceKeyOf(source), posting, posting, searchable(company, role, app.code), timestamp(), ctx.owner, id, positiveRevision(data.revision)));
+  return json(await getApp(ctx, id));
+}
 export async function createApp(ctx, data) {
   const company = field(data.company, "company", 100, true);
   const role = field(data.role, "role", 150, true);
@@ -81,8 +113,8 @@ export async function createApp(ctx, data) {
   const result = await run(
     ctx,
     `INSERT INTO applications (owner,id,code,company,role,location,work_mode,source,source_key,posting,original_posting,
-    stage,outcome,draft_resume,draft_note,packet,submitted,created,updated,revision)
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,?, ?,NULL,'',NULL,?,?,?,1
+    stage,outcome,draft_resume,draft_note,packet,submitted,created,updated,revision,search_text)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?, ?,NULL,'',NULL,?,?,?,1,?
     WHERE ?=1 OR NOT EXISTS (SELECT 1 FROM applications WHERE owner=? AND source_key=?)
     ON CONFLICT(owner,id) DO NOTHING`,
     ctx.owner,
@@ -101,6 +133,7 @@ export async function createApp(ctx, data) {
     applied,
     now,
     now,
+    searchable(company, role, code),
     Number(!key || data.allowDuplicate === true),
     ctx.owner,
     key,
@@ -125,7 +158,7 @@ const SORTS = {
   next: "next_starts IS NULL, next_starts",
 };
 export async function listApps(ctx, p) {
-  const q = field(p.get("q"), "search", 180).toLowerCase();
+  const q = foldSearch(field(p.get("q"), "search", 180));
   const stage = p.get("stage") || "all";
   if (stage !== "all") choice(stage, STAGES, "stage");
   const limit = Math.min(
@@ -136,9 +169,10 @@ export async function listApps(ctx, p) {
   const now = Date.now(),
     terms = ["a.owner=?"],
     args = [ctx.owner];
+  if (q.trim()) await indexLegacyApplications(ctx);
   for (const term of new Set(q.split(/\s+/).filter(Boolean))) {
     terms.push(
-      "instr(lower(a.company || ' ' || a.role || ' ' || '#' || a.code), ?) > 0",
+      "instr(a.search_text, ?) > 0",
     );
     args.push(term);
   }
@@ -260,7 +294,7 @@ export async function lockSubmission(ctx, id, data) {
     reject(400, "Choose a résumé, then confirm that you sent it.");
   const resume = await first(
     ctx,
-    "SELECT id,label,content,filename,bytes FROM resume_versions WHERE owner=? AND id=? AND kind='resume'",
+    "SELECT id,label,content,filename,bytes,CASE WHEN storage_key LIKE 'docx/%' THEN 'docx' ELSE 'pdf' END AS format FROM resume_versions WHERE owner=? AND id=? AND kind='resume'",
     ctx.owner,
     app.draft_resume,
   );

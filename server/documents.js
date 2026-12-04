@@ -1,6 +1,8 @@
 import { getDocumentProxy } from "unpdf";
 import { choice, field, first, json, missing, reject, run } from "./common.js";
 
+import { readDocx } from "../shared/docx.js";
+
 const MAX_TEXT = 24000;
 const MAX_PAGES = 30;
 
@@ -17,7 +19,7 @@ export async function supplementalTranscript(ctx, packet) {
 
 export async function confirmTranscript(ctx, id, data) {
   if (data.confirmed !== true)
-    reject(400, "Check the text against the PDF before confirming it.");
+    reject(400, "Check the text against the original file before confirming it.");
   const content = field(data.content, "the verified PDF text", MAX_TEXT, true);
   const result = await run(
     ctx,
@@ -35,7 +37,7 @@ export async function confirmTranscript(ctx, id, data) {
     );
     if (!row) missing();
     if (row.kind !== "resume" || !row.filename)
-      reject(400, "Choose a résumé PDF.");
+      reject(400, "Choose a résumé document.");
     if (row.content !== content)
       reject(
         409,
@@ -86,6 +88,12 @@ export async function extractPdfText(ctx, id) {
   const object = await ctx.bucket.get(row.storage_key);
   if (!object) missing();
   const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+  if (row.storage_key.startsWith("docx/")) {
+    try {
+      const text = await readDocx(bytes);
+      return json({content:text.slice(0,MAX_TEXT),truncated:text.length>MAX_TEXT});
+    } catch { reject(422,"Could not read this Word document. Paste text from your original file."); }
+  }
   let pdf;
   try {
     pdf = await getDocumentProxy(bytes, {
