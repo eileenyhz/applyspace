@@ -20,6 +20,16 @@
       </main>
     </div>
     <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+    <dialog id="discard-dialog" aria-labelledby="discard-title" aria-describedby="discard-description">
+      <form method="dialog">
+        <header><h2 id="discard-title">Discard unsaved changes?</h2></header>
+        <p id="discard-description">Closing this form will discard the changes you made.</p>
+        <div class="actions">
+          <button class="btn primary" type="submit" value="keep" autofocus>Keep editing</button>
+          <button class="btn danger" type="submit" value="discard">Discard changes</button>
+        </div>
+      </form>
+    </dialog>
     <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/app.js"></script>
   </body>

@@ -5,6 +5,9 @@ import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ZipWriter, Uint8ArrayWriter, TextReader } from "@zip.js/zip.js/index-native.js";
 import { readDocx, docxMime } from "../shared/docx.js";
+import { recallRecord } from "../src/record.js";
+import { renderInterviewPack } from "../src/pack-pdf.js";
+import { PDFDocument } from "pdf-lib";
 import { handleApi } from "../server/api.js";
 import { openLocalStorage } from "../scripts/local-storage.mjs";
 
@@ -120,6 +123,7 @@ test("correcting a role updates accent-insensitive search while preserving its s
   const app = await s.locked();
   const path = "applications/" + app.id;
   const before = (await s.call(path)).data;
+  assert.doesNotMatch(recallRecord(before), /Company at submission:|Role at submission:/);
   const edited = await s.call(path, "PATCH", {
     company: "Über Labs", role: "UX researcher", location: "Berlin", workMode: "Remote",
     posting: "  Revised listing.\n", source: "https://example.org/jobs/123", revision: before.revision,
@@ -128,6 +132,22 @@ test("correcting a role updates accent-insensitive search while preserving its s
   const current = (await s.call(path)).data;
   assert.equal(current.posting, "  Revised listing.\n");
   assert.deepEqual(current.packet, before.packet);
+  const recall = recallRecord(current);
+  assert.match(recall, /<strong>UX researcher<\/strong><span>Über Labs/);
+  assert.match(recall, /Company at submission: Atlas/);
+  assert.match(recall, /Role at submission: Product designer/);
+  const pack = (await s.call(path + "/interview-pack")).data;
+  assert.equal(pack.company, "Über Labs");
+  assert.equal(pack.role, "UX researcher");
+  assert.match(pack.prompt, /prepare me for UX researcher at Über Labs/);
+  assert.match(pack.filename, /Über Labs - UX researcher/);
+  const roleEvidence = pack.sections.find(section => section.id === "ROLE").text;
+  assert.match(roleEvidence, /^Company: Über Labs\nRole: UX researcher\n/);
+  assert.match(roleEvidence, /Company at submission: Atlas\nRole at submission: Product designer/);
+  assert.equal(pack.sections.find(section => section.id === "JD").text, before.packet.posting);
+  assert.equal(pack.resumeFile.id, before.packet.resume.id);
+  const pdf = await PDFDocument.load(await renderInterviewPack(pack));
+  assert.equal(pdf.getTitle(), "Über Labs — UX researcher | ApplySpace interview prep");
   assert.equal((await s.call(path, "PATCH", {
     ...current, workMode: "Remote", revision: before.revision,
   })).status, 409);
@@ -199,6 +219,10 @@ test("Word files keep their original download, extracted text, and independently
   assert.equal(uploaded.status, 201, JSON.stringify(uploaded.data));
   const path = "resumes/" + uploaded.data.id;
   assert.equal((await s.call(path)).data.format, "docx");
+  const expectedPreview = {content: "Alex designed accessible tools.", truncated: false};
+  assert.deepEqual((await s.call(path + "/preview-text")).data, expectedPreview);
+  assert.equal((await s.call(path + "/preview-text", "GET", undefined, "another-user")).status, 404);
+  assert.equal((await s.call(path)).data.content, "");
   assert.equal((await s.call(path + "/file")).data, new TextDecoder().decode(bytes));
   assert.equal((await s.call(path, "PATCH", {previousLabel:"Design v1",label:"Portfolio version"})).status, 200);
   assert.equal((await s.call(path, "PATCH", {previousLabel:"Design v1",label:"Stale edit"})).status, 409);
@@ -208,6 +232,9 @@ test("Word files keep their original download, extracted text, and independently
   const linked = await s.call("applications/" + app.id + "/files", "POST", form);
   assert.equal(linked.status, 201);
   assert.equal(linked.data.format, "docx");
+  assert.deepEqual((await s.call("resumes/" + linked.data.id + "/preview-text")).data, expectedPreview);
+  const pdfVersion = await s.version("PDF only", "one", true);
+  assert.equal((await s.call("resumes/" + pdfVersion.id + "/preview-text")).status, 404);
   form.set("file", new Blob(["Not a Word file"]), "pretend.docx");
   assert.equal((await s.call("resumes", "POST", form)).status, 400);
 });
@@ -558,7 +585,7 @@ test("invitation matching is atomic, respects account boundaries and cannot doub
     "interviewing",
   );
 });
-test("prep blocks protect against overlapping writes, finish before the next round and export in UTC", async (t) => {
+test("prep blocks can follow the last booked round, prevent overlapping prep writes and export in UTC", async (t) => {
   const s = setup(t),
     a = await s.locked(),
     base = Date.now() + 86400000;
@@ -581,9 +608,9 @@ test("prep blocks protect against overlapping writes, finish before the next rou
   ]);
   assert.deepEqual(pair.map((r) => r.status).sort(), [201, 409]);
   assert.equal(
-    (await s.call(endpoint, "POST", { ...slot, starts: base + 7200000 }))
+    (await s.call(endpoint, "POST", { ...slot, title: "Practice for unbooked final", starts: base + 7200000 }))
       .status,
-    409,
+    201,
   );
   assert.match((await s.call("calendar.ics")).data, /DTSTART:\d{8}T\d{6}Z/);
   assert.match((await s.call("calendar.ics")).data, /Review\\, notes/);

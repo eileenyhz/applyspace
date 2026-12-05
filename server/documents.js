@@ -20,7 +20,7 @@ export async function supplementalTranscript(ctx, packet) {
 export async function confirmTranscript(ctx, id, data) {
   if (data.confirmed !== true)
     reject(400, "Check the text against the original file before confirming it.");
-  const content = field(data.content, "the verified PDF text", MAX_TEXT, true);
+  const content = field(data.content, "the verified document text", MAX_TEXT, true);
   const result = await run(
     ctx,
     "UPDATE resume_versions SET content=? WHERE owner=? AND id=? AND content='' AND filename<>'' AND kind='resume'",
@@ -77,18 +77,20 @@ export async function changeDocumentKind(ctx, id, data) {
 }
 
 // Text only. No page rendering, embedded scripts, external fonts or model calls.
-export async function extractPdfText(ctx, id) {
+export async function extractDocumentText(ctx, id, { wordPreview = false } = {}) {
   const row = await first(
     ctx,
-    "SELECT storage_key FROM resume_versions WHERE owner=? AND id=? AND kind='resume' AND filename<>''",
+    "SELECT storage_key,kind FROM resume_versions WHERE owner=? AND id=? AND filename<>''",
     ctx.owner,
     id,
   );
   if (!row?.storage_key) missing();
+  const word = row.storage_key.startsWith("docx/");
+  if (wordPreview ? !word : row.kind !== "resume") missing();
   const object = await ctx.bucket.get(row.storage_key);
   if (!object) missing();
   const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-  if (row.storage_key.startsWith("docx/")) {
+  if (word) {
     try {
       const text = await readDocx(bytes);
       return json({content:text.slice(0,MAX_TEXT),truncated:text.length>MAX_TEXT});

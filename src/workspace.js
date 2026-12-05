@@ -14,6 +14,7 @@ import {
   idAttr,
   paper,
   versionTools,
+  addToResumeLibraryLabel,
 } from "./ui.js";
 
 import { inboxInvitationActions, eventEditButton } from "./interview.js";
@@ -158,7 +159,7 @@ export function library(versions, data, query, kind = "resume") {
       "Résumé library",
       `${data.total} ${kind === "support" ? "supporting document" : kind === "all" ? "file" : "résumé version"}${data.total === 1 ? "" : "s"}`,
       kind !== "support" && (data.total || query)
-        ? button("Add résumé version", "upload", "primary")
+        ? button(addToResumeLibraryLabel, "upload", "primary")
         : "",
     ) +
     `<label class="library-kind">File type <select id="library-kind">${options({ resume: "Résumés", support: "Supporting documents", all: "All files" }, kind)}</select></label>` +
@@ -178,7 +179,7 @@ export function library(versions, data, query, kind = "resume") {
               : "Upload a PDF or DOCX, or save the résumé text. Give each version a name you’ll recognize.",
           query || kind === "support"
             ? ""
-            : button("Add résumé version", "upload", "primary"),
+            : button(addToResumeLibraryLabel, "upload", "primary"),
           "resumes",
         ))
   );

@@ -3,6 +3,53 @@ import { api, back, e, heading } from "./ui.js";
 const base = (id) => "resumes/" + encodeURIComponent(id);
 const fileUrl = (id) => "/api/" + base(id) + "/file";
 
+function wordPreview(v) {
+  return `<h3>Word text preview</h3>
+    <div data-word-preview="pending">
+      <p class="muted" role="status" data-word-status>Loading preview…</p>
+      <p class="source-text" data-word-text hidden></p>
+      <button class="btn" type="button" data-word-retry hidden>Retry preview</button>
+    </div>
+    <div class="actions"><a class="btn" href="${fileUrl(v.id)}" download>Download DOCX</a><span class="muted">${e(v.filename)}</span></div>`;
+}
+
+async function loadWordPreview(panel) {
+  const doc = panel.closest("[data-document]");
+  const status = panel.querySelector("[data-word-status]");
+  const retry = panel.querySelector("[data-word-retry]");
+  panel.dataset.wordPreview = "loading";
+  retry.hidden = true;
+  status.textContent = "Loading preview…";
+  try {
+    const result = await api(base(doc.dataset.document) + "/preview-text");
+    if (!panel.isConnected) return;
+    const text = panel.querySelector("[data-word-text]");
+    text.textContent = result.content;
+    text.hidden = !result.content;
+    const input = doc.querySelector("[data-doc-text]");
+    // defaultValue leaves any edits made while the preview was loading intact.
+    if (input) input.defaultValue = result.content;
+    if (!result.content) {
+      status.textContent = "No readable body text. Download the original to view images and layout.";
+    } else if (result.truncated) {
+      status.textContent = "Preview shows the first 24,000 characters. Download the original for the full document.";
+    } else {
+      status.textContent = "Text from the original DOCX.";
+    }
+    panel.dataset.wordPreview = "ready";
+  } catch {
+    if (!panel.isConnected) return;
+    status.textContent = "Preview unavailable. Retry or download the original.";
+    retry.hidden = false;
+    panel.dataset.wordPreview = "failed";
+  }
+}
+
+export function loadWordPreviews(container) {
+  for (const panel of container.querySelectorAll('[data-word-preview="pending"]'))
+    void loadWordPreview(panel);
+}
+
 export function documentView(
   v,
   { locked = false, transcribedLater = false, showType = true } = {},
@@ -11,14 +58,17 @@ export function documentView(
   const kind = v.kind || "resume";
   const title = e(v.label || v.filename);
   const word = v.format === "docx";
-  const preview = word ? `<p class="muted">Word document · ${e(v.filename)}</p><a class="btn" href="${fileUrl(v.id)}" download>Download DOCX</a>` : v.filename
+  const preview = word ? wordPreview(v) : v.filename
     ? `<iframe width="100%" height="380" title="PDF preview: ${title}" src="${fileUrl(v.id)}?preview=1"></iframe>
     <div class="actions"><a class="btn" href="${fileUrl(v.id)}?preview=1" target="_blank" rel="noopener">Open PDF</a><a class="btn" href="${fileUrl(v.id)}" download>Download PDF</a></div>`
     : "";
-  const content = v.content
-    ? `<h3>${transcribedLater ? "Document text verified after submission" : v.filename ? "Verified résumé text" : "Résumé text"}</h3><p class="source-text">${e(v.content)}</p>`
+  const verifiedText = v.content ? `<p class="source-text">${e(v.content)}</p>` : "";
+  const content = verifiedText
+    ? word && !locked
+      ? `<details><summary>Verified text for interview quotes</summary>${verifiedText}</details>`
+      : `<h3>${transcribedLater ? "Document text verified after submission" : v.filename ? "Verified résumé text" : "Résumé text"}</h3>${verifiedText}`
     : v.filename && kind === "resume"
-      ? `<details data-doc-text-panel><summary>Add verified document text</summary><p>Check the wording against the original file to use it for comparison and interview quotes.</p><button class="btn" type="button" data-doc-extract>Read text from file</button><label class="field-label">Document text<textarea data-doc-text maxlength="24000" rows="6" placeholder="Read or paste text from the file"></textarea></label><label class="check"><input type="checkbox" data-doc-verified> I checked this wording against the file.</label><button type="button" class="btn primary" data-doc-confirm>Confirm text</button></details>`
+      ? `<details data-doc-text-panel><summary>${word ? "Verify text for interview quotes" : "Add verified document text"}</summary><p>Check the wording against the original file before confirming it for interview quotes.</p>${word ? "" : '<button class="btn" type="button" data-doc-extract>Read text from file</button>'}<label class="field-label">Document text<textarea data-doc-text maxlength="24000" rows="6" placeholder="Read or paste text from the file"></textarea></label><label class="check"><input type="checkbox" data-doc-verified> I checked this wording against the file.</label><button type="button" class="btn primary" data-doc-confirm>Confirm text</button></details>`
       : "";
   const typeAction =
     !locked && showType && v.filename
@@ -143,12 +193,18 @@ export function mountDocumentTools({ onChoose, onChanged, onError }) {
       side.querySelector("[data-doc-read]").innerHTML = documentView(v, {
         showType: false,
       });
+      loadWordPreviews(side);
       if (other) await refreshOptions(other, Number(other.dataset.page) || 1);
     } catch (err) {
       onError(err, side);
     }
   });
   document.addEventListener("click", async (ev) => {
+    const retry = ev.target.closest("[data-word-retry]");
+    if (retry) {
+      void loadWordPreview(retry.closest("[data-word-preview]"));
+      return;
+    }
     const control = ev.target.closest(
       "[data-doc-use],[data-doc-page],[data-doc-extract],[data-doc-confirm],[data-doc-kind],[data-doc-rename]",
     );
@@ -206,6 +262,7 @@ export function mountDocumentTools({ onChoose, onChanged, onError }) {
           data: { content: input.value, confirmed: true },
         });
         const locked = doc.dataset.locked === "1";
+        const container = doc.parentElement;
         doc.outerHTML = documentView(
           {
             id,
@@ -220,6 +277,7 @@ export function mountDocumentTools({ onChoose, onChanged, onError }) {
             showType: doc.dataset.showType === "1",
           },
         );
+        loadWordPreviews(container);
         await onChanged("transcript");
       } else {
         await api(base(id) + "/kind", {

@@ -55,7 +55,7 @@ import {
 import {
   confirmTranscript,
   changeDocumentKind,
-  extractPdfText,
+  extractDocumentText,
 } from "./documents.js";
 import {
   startGuest,
@@ -226,7 +226,9 @@ export async function handleApi(req, env, platformAccount, auth = hostedAuth) {
       if (path.length === 3 && op === "kind" && method === "PATCH")
         return await changeDocumentKind(ctx, id, await readJson(req));
       if (path.length === 3 && op === "extract" && method === "POST")
-        return await extractPdfText(ctx, id);
+        return await extractDocumentText(ctx, id);
+      if (path.length === 3 && op === "preview-text" && method === "GET")
+        return await extractDocumentText(ctx, id, { wordPreview: true });
     }
     if (resource === "events") {
       if (path.length === 1 && method === "GET")

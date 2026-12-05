@@ -39,7 +39,6 @@ export async function listEvents(ctx, params) {
 // Compare against scheduled events inside the write so concurrent sessions cannot bypass a warning.
 function calendarSlot(
   ctx,
-  appId,
   kind,
   data,
   eventId = "",
@@ -70,7 +69,7 @@ function calendarSlot(
   )
     reject(400, "Review the calendar conflicts again.");
   const overlaps = `e.owner=? AND e.id<>? AND e.status='scheduled' AND e.starts<? AND e.ends>?
-    AND NOT (?='interview' AND e.kind='interview' AND e.id IN (SELECT value FROM json_each(?)))`;
+    AND NOT (?='interview' AND e.id IN (SELECT value FROM json_each(?)))`;
   const overlapArgs = [
     ctx.owner,
     eventId,
@@ -79,17 +78,12 @@ function calendarSlot(
     kind,
     JSON.stringify(ids),
   ];
-  // Prep may fall between rounds. If future rounds exist, one must still follow the prep.
-  const rounds =
-    "SELECT 1 FROM events WHERE owner=? AND application_id=? AND kind='interview' AND status='scheduled' AND starts>=?";
-  const guard = `NOT EXISTS(SELECT 1 FROM events e WHERE ${overlaps})
-    AND (?<>'prep' OR NOT EXISTS(${rounds}) OR EXISTS(${rounds}))`;
   return {
     start,
     end,
     now,
-    guard,
-    args: [...overlapArgs, kind, ctx.owner, appId, now, ctx.owner, appId, end],
+    guard: `NOT EXISTS(SELECT 1 FROM events e WHERE ${overlaps})`,
+    args: overlapArgs,
     async explain() {
       const hits = await rows(
         ctx,
@@ -98,29 +92,15 @@ function calendarSlot(
         ...overlapArgs,
       );
       if (hits.length) {
-        const message =
-          "Time overlaps " +
-          hits
-            .slice(0, 5)
-            .map((h) => h.company + " · " + h.role + " · " + h.title)
-            .join(", ") +
-          ".";
-        const error = new ApiError(409, message);
-        if (
-          kind === "interview" &&
-          hits.length <= 100 &&
-          hits.every((h) => h.kind === "interview")
-        )
-          error.overlapIds = [
-            ...new Set([...ids, ...hits.map((h) => h.id)]),
-          ].slice(0, 100);
+        const conflicts = hits.map((hit) =>
+          `${hit.company} · ${hit.role} · ${hit.kind === "prep" ? "Prep" : "Interview"}: ${hit.title}`
+        );
+        const error = new ApiError(409, "Time overlaps " + conflicts.join("; ") + ".");
+        const reviewedIds = [...new Set([...ids, ...hits.map((hit) => hit.id)])];
+        if (kind === "interview" && reviewedIds.length <= 100)
+          error.overlapIds = reviewedIds;
         throw error;
       }
-      if (kind === "prep")
-        reject(
-          409,
-          "Choose a preparation time that ends before an upcoming interview for this role.",
-        );
       conflict();
     },
   };
@@ -137,7 +117,7 @@ export async function addEvent(ctx, id, data) {
   if (!app.submitted || app.stage === "result")
     reject(409, "Choose an active submitted application.");
   const kind = choice(data.kind, ["interview", "prep"], "event type");
-  const slot = calendarSlot(ctx, id, kind, data);
+  const slot = calendarSlot(ctx, kind, data);
   const status =
     kind === "interview" && slot.end <= slot.now ? "completed" : "scheduled";
   const [title, contact, note] = eventText(data);
@@ -272,7 +252,6 @@ export async function changeEvent(ctx, id, data) {
   if (Object.hasOwn(data, "starts")) {
     const slot = calendarSlot(
       ctx,
-      ev.application_id,
       ev.kind,
       data,
       id,
@@ -304,6 +283,8 @@ export async function changeEvent(ctx, id, data) {
       (data.previousStatus && data.previousStatus !== ev.status)
     )
       conflict();
+    // Renaming an existing slot does not create a new calendar overlap.
+    const sameSlot = ev.status === status && ev.starts === slot.start && ev.ends === slot.end;
     const [saved] = await ctx.db.batch([
       statement(
         ctx,
@@ -311,7 +292,7 @@ export async function changeEvent(ctx, id, data) {
       WHERE owner=? AND id=? AND starts=? AND ends=? AND status=? AND title=? AND note=? AND contact=? AND final_round=?
       AND (? IS NULL OR EXISTS(SELECT 1 FROM applications WHERE owner=? AND id=? AND revision=?))
       AND (status<>'cancelled' OR EXISTS(SELECT 1 FROM applications WHERE owner=? AND id=? AND stage<>'result'))
-      AND ${slot.guard}`,
+      AND (? OR ${slot.guard})`,
         slot.start,
         slot.end,
         status,
@@ -334,6 +315,7 @@ export async function changeEvent(ctx, id, data) {
         data.revision ?? null,
         ctx.owner,
         ev.application_id,
+        Number(sameSlot),
         ...slot.args,
       ),
       touchApp(
@@ -348,7 +330,10 @@ export async function changeEvent(ctx, id, data) {
             : "",
       ),
     ]);
-    if (!saved.meta.changes) await slot.explain();
+    if (!saved.meta.changes) {
+      if (sameSlot) conflict();
+      await slot.explain();
+    }
     return json({ id, status });
   }
   const status = choice(

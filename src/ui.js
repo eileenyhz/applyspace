@@ -11,6 +11,7 @@ export const outcomes = {
   rejected: "Rejected",
   withdrawn: "Withdrawn",
 };
+export const addToResumeLibraryLabel = "Add to résumé library";
 export const modes = ["Unspecified", "Hybrid", "Remote", "On-site"];
 export const e = (value) =>
   String(value ?? "").replace(

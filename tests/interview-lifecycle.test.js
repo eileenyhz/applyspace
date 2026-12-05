@@ -133,6 +133,57 @@ test("rescheduling preserves invitation, original notes, event ID, and calendar 
   assert.equal(view.events[0].note, "Bring portfolio");
   assert.equal(view.invitations[0].event_id, event);
 });
+test("an incoming interview can keep reviewed prep conflicts without moving prep or losing its invitation", async (t) => {
+  const s = setup(t);
+  const prepRole = await s.app("Studio One");
+  const interviewRole = await s.app("Studio Two");
+  const invitation = await s.invite();
+  const starts = Date.now() + 2 * day;
+  const minutes = 30;
+  const end = starts + minutes * 60000;
+  const practice = { kind: "prep", title: "Trial presentation", starts, minutes };
+  const prep = await (await addEvent(s.ctx, prepRole.id, practice)).json();
+  const interview = { kind: "interview", title: "Hiring panel", starts, minutes, inviteId: invitation.id };
+
+  await assert.rejects(addEvent(s.ctx, interviewRole.id, interview), (error) => {
+    assert.equal(error.status, 409);
+    assert.match(error.message, /Studio One.*Prep: Trial presentation/);
+    assert.deepEqual(error.overlapIds, [prep.id]);
+    return true;
+  });
+  assert.equal((await (await details(s.ctx, interviewRole.id)).json()).events.length, 0);
+
+  const competing = await (await addEvent(s.ctx, prepRole.id, {
+    kind: "interview", title: "Recruiter call", starts, minutes, overlapIds: [prep.id],
+  })).json();
+  await assert.rejects(addEvent(s.ctx, interviewRole.id, {...interview, overlapIds: [prep.id]}), (error) => {
+    assert.equal(error.status, 409);
+    assert.match(error.message, /Interview: Recruiter call/);
+    assert.deepEqual(new Set(error.overlapIds), new Set([prep.id, competing.id]));
+    return true;
+  });
+  const saved = await (await addEvent(s.ctx, interviewRole.id, {
+    ...interview, overlapIds: [prep.id, competing.id],
+  })).json();
+  const interviewView = await (await details(s.ctx, interviewRole.id)).json();
+  assert.equal(interviewView.invitations[0].event_id, saved.id);
+  assert.equal(interviewView.events[0].starts, starts);
+
+  const unchanged = (await (await details(s.ctx, prepRole.id)).json()).events.find((event) => event.id === prep.id);
+  assert.equal(unchanged.starts, starts);
+  assert.equal(unchanged.status, "scheduled");
+  await assert.rejects(addEvent(s.ctx, prepRole.id, { ...practice, overlapIds: [prep.id, competing.id, saved.id] }),
+    (error) => error.status === 409 && !error.overlapIds);
+  await changeEvent(s.ctx, prep.id, {
+    starts, minutes, note: "Move after the panel if needed.", previousStarts: starts, previousEnds: end,
+  });
+  await changeEvent(s.ctx, prep.id, {
+    starts: end, minutes, previousStarts: starts, previousEnds: end,
+  });
+  const updated = (await (await details(s.ctx, prepRole.id)).json()).events.find((event) => event.id === prep.id);
+  assert.equal(updated.starts, end);
+});
+
 test("closing a role supports a mixed event decision and preserves the original invitation", async (t) => {
   const s = setup(t),
     a = await s.app("Orbit"),
