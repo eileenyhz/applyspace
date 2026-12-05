@@ -131,6 +131,6 @@ export async function getApp(ctx, id) {
   );
 }
 export function requirePacket(app) {
-  if (!app.packet) reject(409, "Lock your submitted materials first.");
+  if (!app.packet) reject(409, "Confirm the résumé you sent for this application first.");
   return app.packet;
 }

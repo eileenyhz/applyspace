@@ -6,7 +6,7 @@ Use a fresh browser profile per participant on a shared computer. Exit the guest
 
 | Task | Participant prompt | Moderator records |
 | --- | --- | --- |
-| Capture and correct | Save a PM role. Its posting mentions both San Francisco and remote eligibility. Choose how to record the work arrangement, then point to the wording you used. | Start at Capture opportunity. Record time, chosen value, source use and hesitation. Target under 60 seconds. |
+| Capture and correct | Save a PM role. Its posting mentions both San Francisco and remote eligibility. Choose how to record the work arrangement, then point to the wording you used. | Start on Applications. Observe which entry point the participant chooses. Record time, chosen work arrangement, source use and hesitation. Target under 60 seconds. |
 | Recruiter calling | The same company has two applications. Find the PM submission, identify the résumé they received and explain why the opening project was selected. | Start at neutral Quick Recall. Record role, version, explanation and elapsed time. Target under 15 seconds. |
 | Prepare | Find evidence for a talking point, change the wording and schedule time to practice. Reopen the calendar and find the session. | Record source checked, edits, whether the locked note was preserved, and whether the saved session was found. |
 

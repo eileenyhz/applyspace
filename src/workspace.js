@@ -3,6 +3,7 @@ import {
   icon,
   heading,
   stages,
+  outcomes,
   link,
   button,
   submit,
@@ -15,13 +16,14 @@ import {
   paper,
   versionTools,
   addToResumeLibraryLabel,
+  intakeLabels,
 } from "./ui.js";
 
 import { inboxInvitationActions, eventEditButton } from "./interview.js";
 
 export function shell(content, view, session) {
   const nav = [
-    ["applications", "Workspace", "workspace"],
+    ["applications", "Applications", "workspace"],
     ["recall", "Quick Recall", "recall"],
     ["resumes", "Résumé library", "resumes"],
     ["inbox", "Interview inbox", "inbox"],
@@ -57,7 +59,7 @@ export function accountPage(session, registering) {
   const mode = registering ? "register" : "login";
   const title = registering ? "Create your account" : "Sign in to ApplySpace";
   const currentWorkspace = session.signedIn
-    ? `<a class="account-back" href="#applications">${icon("back")}Return to ${session.guest ? "guest workspace" : e(session.profile.name) + "’s workspace"}</a>`
+    ? `<a class="account-back" href="#applications" title="${session.guest ? "Guest workspace" : e(session.profile.name) + "’s workspace"}">${icon("back")}Return to Applications</a>`
     : "";
   const platformLink = session.signIn && !session.signedIn
     ? `<a class="quiet" href="${e(session.signIn)}" target="_top">${session.local ? "Open local account" : "Sign in with ChatGPT"}</a>`
@@ -95,13 +97,26 @@ function pager(result) {
   if (!result.total) return "";
   return `<div class="pager"><span>${(result.page - 1) * result.limit + 1}–${Math.min(result.page * result.limit, result.total)} of ${result.total}</span><div>${button("Previous", "page", "", 'id="list-prev" data-page="' + (result.page - 1) + '" ' + (result.page === 1 ? "disabled" : ""))}<span>${result.page} / ${result.pages}</span>${button("Next", "page", "", 'id="list-next" data-page="' + (result.page + 1) + '" ' + (result.page === result.pages ? "disabled" : ""))}</div></div>`;
 }
+function stageControl(app) {
+  if (!app.submitted) return badge(app);
+  const label = outcomes[app.outcome] || stages[app.stage];
+  return `<button type="button" class="stage-edit" id="edit-stage-${e(app.id)}" data-act="change-stage" ${idAttr(app.id)} aria-haspopup="dialog" aria-label="${e(label)}: update hiring stage for ${e(app.company)}, ${e(app.role)} (#${e(app.code)})">${badge(app)}</button>`;
+}
+
 export function applications(result, filter, recall = false) {
   const total = Object.values(result.counts).reduce((x, n) => x + n, 0);
   const title = recall ? "Quick Recall" : "Applications";
   const filtered = Boolean(filter.q || filter.stage !== "all" || filter.due);
   const actions =
-    link("Capture opportunity", "capture", "primary", "plus") +
-    link("Already applied", "log-applied");
+    link(intakeLabels.save, "capture", "primary", "plus") +
+    link(intakeLabels.log, "log-applied");
+  if (!recall && !filtered && !result.items.length) {
+    return heading(title) + empty(
+      "Start your application list",
+      "Keep each posting together with its résumé and notes.",
+      actions,
+    );
+  }
   const html = heading(
     title,
     recall
@@ -109,7 +124,7 @@ export function applications(result, filter, recall = false) {
       : filtered
         ? `${result.total} matching application${result.total === 1 ? "" : "s"}`
         : `${total} application${total === 1 ? "" : "s"} in your workspace`,
-    recall || (!total && !filtered) ? "" : actions,
+    recall ? "" : actions,
   );
   let controls = recall
     ? ""
@@ -124,33 +139,22 @@ export function applications(result, filter, recall = false) {
         .join("")}</div>`;
   controls += `<div class="toolbar"><label class="search">${icon("recall")}<input id="workspace-search" maxlength="180" type="search" aria-label="Search company, role or ID" value="${e(filter.q)}" placeholder="Search company, role or application ID"></label>${recall ? "" : `<label class="check"><input id="due" type="checkbox" ${filter.due ? "checked" : ""}>Next 4 days</label>`}<select id="sort" aria-label="Sort applications">${options({ updated: "Recently updated", company: "Company A–Z", applied: "Date submitted", next: "Next scheduled" }, filter.sort)}</select></div>`;
   if (!result.items.length) {
-    const explanation = filtered
-      ? "Try another company, role or stage."
-      : recall
-        ? "Confirm a submission to make its original files available here."
-        : "Save a posting, choose a résumé version and keep a record of what you sent.";
     return (
       html +
       controls +
       empty(
-        filtered
-          ? "No matching applications"
-          : recall
-            ? "No submitted records yet"
-            : "Capture your first opportunity",
-        explanation,
+        filtered ? "No matching applications" : "No submitted records yet",
+        filtered ? "Try another company, role or stage." : "Confirm a submission to make its original files available here.",
         filtered
           ? button("Clear filters", "clear")
-          : recall
-            ? link("Open workspace", "applications", "primary")
-            : actions,
+          : link("Open Applications", "applications", "primary"),
         recall ? "recall" : "workspace",
       )
     );
   }
   const body = recall
     ? `<div class="results">${result.items.map((a) => `<a class="result" href="#${a.version ? "record" : "application"}/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.role)}</strong><p>${e(a.company)} · #${e(a.code)}</p></div><div class="result-end"><b>${e(a.version || "Résumé pending")}</b><p>Submitted ${formatDay(a.submitted)}</p></div></a>`).join("")}</div>`
-    : `<div class="table-wrap application-table"><table role="table" aria-label="Applications"><thead><tr><th>Company / role</th><th>Stage</th><th>Submitted résumé</th><th>Next action</th><th>Updated</th></tr></thead><tbody>${result.items.map((a) => `<tr data-route="application/${e(a.id)}"><td><a class="company-cell" href="#application/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.company)}</strong><small>${e(a.role)}</small></div></a></td><td>${badge(a)}</td><td class="file-cell">${e(a.version || (a.submitted ? "Résumé pending" : "—"))}<small>#${e(a.code)}</small></td><td class="next-action"><span class="mobile-next-label" aria-hidden="true">Next</span>${e(a.next_title || { draft: "Prepare materials", submitted: "Await response", screening: "Await screening update", interviewing: "Await next round", decision: "Await decision", result: "View outcome" }[a.stage])}${a.next_starts ? "<small>" + formatDay(a.next_starts) + " · " + formatTime(a.next_starts) + "</small>" : ""}</td><td>${formatDay(a.updated)}</td></tr>`).join("")}</tbody></table></div>`;
+    : `<div class="table-wrap application-table"><table role="table" aria-label="Applications"><thead><tr><th>Company / role</th><th>Stage</th><th>Submitted résumé</th><th>Next action</th><th>Updated</th></tr></thead><tbody>${result.items.map((a) => `<tr data-route="application/${e(a.id)}"><td><a class="company-cell" href="#application/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.company)}</strong><small>${e(a.role)}</small></div></a></td><td>${stageControl(a)}</td><td class="file-cell">${e(a.version || (a.submitted ? "Résumé pending" : "—"))}<small>#${e(a.code)}</small></td><td class="next-action"><span class="mobile-next-label" aria-hidden="true">Next</span>${e(a.next_title || { draft: "Prepare materials", submitted: "Await response", screening: "Await screening update", interviewing: "Await next round", decision: "Await decision", result: "View outcome" }[a.stage])}${a.next_starts ? "<small>" + formatDay(a.next_starts) + " · " + formatTime(a.next_starts) + "</small>" : ""}</td><td>${formatDay(a.updated)}</td></tr>`).join("")}</tbody></table></div>`;
   return html + controls + body + pager(result);
 }
 export function library(versions, data, query, kind = "resume") {
