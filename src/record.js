@@ -20,8 +20,10 @@ import {
   safeURL,
   localDay,
   versionTools,
+  addToResumeLibraryLabel,
 } from "./ui.js";
 import { interviewPackButton } from "./interview-pack.js";
+import { submissionNameChanges } from "../shared/submission-names.js";
 
 export function capture(draft, review) {
   if (review && draft) {
@@ -158,10 +160,16 @@ export function overview(a) {
 }
 export function materials(a, versions, data = null, query = "") {
   const selected = versions.find((v) => v.id === a.draft_resume);
+  let selectionHint = "Select a version or drop it here.";
+  if (selected) {
+    selectionHint = a.packet
+      ? "Selected for this working draft. The submitted copy is on file."
+      : "Selected for this application.";
+  }
   return (
     fileHeader(a, "Application materials", 1) +
     versionTools(data, query) +
-    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button("Add to résumé library", "upload")}</div>${versions.length ? `<div class="version-grid compact">${versions.map((v) => `<article class="version panel ${selected?.id === v.id ? "chosen" : ""}" draggable="true" data-drag-version="${e(v.id)}"><div class="version-top"><span class="eyebrow">${v.filename ? (v.format === "docx" ? "DOCX" : "PDF") : "Text"} version</span>${icon("resumes")}</div><h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p><div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(selected?.id === v.id ? "Selected" : "Use version", "choose-resume", selected?.id === v.id ? "soft" : "", idAttr(v.id))}</div></article>`).join("")}</div>` : empty(query ? "No matching versions" : "Choose a résumé to send", query ? "Try another version name." : "Add a PDF, DOCX or text version to your library.", "", "resumes")}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${a.packet ? "Working edits stay separate from the submitted copy." : "Select a version or drop it here."}</p><div class="actions">${data?.total > 1 || query || versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
+    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button(addToResumeLibraryLabel, "upload")}</div>${versions.length ? `<div class="version-grid compact">${versions.map((v) => `<article class="version panel ${selected?.id === v.id ? "chosen" : ""}" draggable="true" data-drag-version="${e(v.id)}"><div class="version-top"><span class="eyebrow">${v.filename ? (v.format === "docx" ? "DOCX" : "PDF") : "Text"} version</span>${icon("resumes")}</div><h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p><div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(selected?.id === v.id ? "Selected" : "Use version", "choose-resume", selected?.id === v.id ? "soft" : "", idAttr(v.id))}</div></article>`).join("")}</div>` : empty(query ? "No matching versions" : "Choose a résumé to send", query ? "Try another version name." : "Add a PDF, DOCX or text version to your library.", "", "resumes")}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${selectionHint}</p><div class="actions">${data?.total > 1 || query || versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
   );
 }
 
@@ -184,13 +192,16 @@ export function review(a, versions) {
 }
 export function recallRecord(a) {
   if (!a.packet) return overview(a);
+  const previousNames = submissionNameChanges(a)
+    .map((line) => `<p class="faint">${e(line)}</p>`)
+    .join("");
   const p = a.packet,
     next =
       a.stage !== "result" &&
       a.events.find((x) => x.status === "scheduled" && x.ends >= Date.now());
   return (
     back("recall", "Quick Recall") +
-    `<div class="record-bar"><div>${icon("recall")} <strong>${e(p.role)}</strong><span>${e(p.company)} · #${e(a.code)}</span></div><div class="actions">${interviewPackButton(a.id)}${link("Switch role", "recall")}</div></div><div class="recall-layout"><section class="panel archive reading"><div class="archive-row"><span class="eyebrow">The role</span><div><h2>${e(p.role)}</h2><p>${e(p.company)} · #${e(a.code)} · Submitted ${formatDay(p.applied)}</p></div></div><div class="archive-row"><span class="eyebrow">What you sent</span><div><span class="lock-label">${icon("lock")} As submitted</span><h2>${e(p.resume.label)}</h2><p>${e(p.resume.content.split("\n").find(Boolean)?.slice(0, 220) || p.resume.filename)}</p>${a.draft_resume !== p.resume.id ? '<p class="faint">Your working draft uses a different version.</p>' : ""}</div></div><div class="archive-row"><span class="eyebrow">Why, in your words</span><blockquote>${e(p.note || "No note saved for this application.")}</blockquote></div></section><aside class="panel soft"><span class="eyebrow">Next step</span>${badge(a)}<h2>${e(next?.title || "Application status")}</h2><p>${next ? formatDay(next.starts) + " · " + formatTime(next.starts) : e(outcomes[a.outcome] || stages[a.stage])}</p><div class="actions">${link("Interview brief", "brief/" + a.id)}</div></aside></div><section class="posting"><span class="eyebrow">${p.originalPosting ? "From your reviewed posting" : "From the saved posting"} · ${formatDay(p.captured)}</span><p>${e(p.posting.slice(0, 320) || "No job description was on file when this packet was locked.")}${p.posting.length > 320 ? "…" : ""}</p></section><div class="actions">${button("View submitted résumé", "submitted-resume", "primary")}${p.posting ? button("View saved posting", "posting") : a.posting ? button("View added posting", "read-supplemental") : button("Add saved posting", "supplement-posting")}${link("Application file", "application/" + a.id)}</div>${roleFiles(a)}`
+    `<div class="record-bar"><div>${icon("recall")} <strong>${e(a.role)}</strong><span>${e(a.company)} · #${e(a.code)}</span></div><div class="actions">${interviewPackButton(a.id)}${link("Switch role", "recall")}</div></div><div class="recall-layout"><section class="panel archive reading"><div class="archive-row"><span class="eyebrow">The role</span><div><h2>${e(a.role)}</h2><p>${e(a.company)} · #${e(a.code)} · Submitted ${formatDay(p.applied)}</p>${previousNames}</div></div><div class="archive-row"><span class="eyebrow">What you sent</span><div><span class="lock-label">${icon("lock")} As submitted</span><h2>${e(p.resume.label)}</h2><p>${e(p.resume.content.split("\n").find(Boolean)?.slice(0, 220) || p.resume.filename)}</p>${a.draft_resume !== p.resume.id ? '<p class="faint">Your working draft uses a different version.</p>' : ""}</div></div><div class="archive-row"><span class="eyebrow">Why, in your words</span><blockquote>${e(p.note || "No note saved for this application.")}</blockquote></div></section><aside class="panel soft"><span class="eyebrow">Next step</span>${badge(a)}<h2>${e(next?.title || "Application status")}</h2><p>${next ? formatDay(next.starts) + " · " + formatTime(next.starts) : e(outcomes[a.outcome] || stages[a.stage])}</p><div class="actions">${link("Interview brief", "brief/" + a.id)}</div></aside></div><section class="posting"><span class="eyebrow">${p.originalPosting ? "From your reviewed posting" : "From the saved posting"} · ${formatDay(p.captured)}</span><p>${e(p.posting.slice(0, 320) || "No job description was on file when this packet was locked.")}${p.posting.length > 320 ? "…" : ""}</p></section><div class="actions">${button("View submitted résumé", "submitted-resume", "primary")}${p.posting ? button("View saved posting", "posting") : a.posting ? button("View added posting", "read-supplemental") : button("Add saved posting", "supplement-posting")}${link("Application file", "application/" + a.id)}</div>${roleFiles(a)}`
   );
 }
 const sourceLabels = {

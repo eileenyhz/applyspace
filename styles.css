@@ -972,11 +972,25 @@ blockquote {
 }
 .event-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.75rem;
 }
-.event-line .actions {
+.event-line > div:not(.actions) {
+  flex: 1 1 11rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.event-line > .actions {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0.3rem;
+  max-width: 100%;
   margin-left: auto;
+}
+.event-line .btn {
+  overflow-wrap: anywhere;
 }
 .event-glyph {
   width: 2.3rem;
@@ -1320,6 +1334,12 @@ dialog {
 dialog::backdrop {
   background: #1a1a1a66;
 }
+#discard-dialog {
+  width: min(420px, calc(100% - 1.4rem));
+}
+#discard-dialog .actions {
+  margin-top: 1.2rem;
+}
 .export-pack {
   display: grid;
   gap: 0.85rem;
@@ -1500,9 +1520,15 @@ dialog header {
     margin-left: 0;
   }
   .invitation,
-  .line,
-  .event-line {
+  .line {
     flex-wrap: wrap;
+  }
+  .event-line > .actions {
+    flex-basis: 100%;
+  }
+  .event-line .btn {
+    min-height: 2.75rem;
+    padding-inline: 0.3rem;
   }
   .stepper {
     gap: 0.35rem;

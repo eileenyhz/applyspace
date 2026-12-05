@@ -1,5 +1,6 @@
 import { field, first, getApp, json, missing, reject, rows } from "./common.js";
 import { sourceKeyOf } from "./intake.js";
+import { submissionNameChanges } from "../shared/submission-names.js";
 
 function savedPostingUrl(value, siteOrigin) {
   if (!sourceKeyOf(value)) return "";
@@ -52,12 +53,11 @@ export async function interviewPack(ctx, id, params, siteOrigin) {
   if (includeMessage && !invitationId)
     reject(400, "Choose a linked invitation to include its message.");
 
-  const packet = app.packet;
-  const company = packet?.company || app.company;
-  const role = packet?.role || app.role;
+  const { packet, company, role } = app;
   const record = [
     "Company: " + company,
     "Role: " + role,
+    ...submissionNameChanges(app),
     "Application reference: " + app.code,
     "Applied: " + (packet?.applied || app.submitted || "Date not saved"),
     packet ? "Submission: confirmed and locked" : "Submission: reported by the applicant; materials not yet confirmed",

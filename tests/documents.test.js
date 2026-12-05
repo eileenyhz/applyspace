@@ -8,7 +8,7 @@ import { listResumes, downloadResume } from "../server/resumes.js";
 import { attachRoleFile } from "../server/role-files.js";
 import { createApp, lockSubmission } from "../server/applications.js";
 import {
-  extractPdfText,
+  extractDocumentText,
   confirmTranscript,
   changeDocumentKind,
   supplementalTranscript,
@@ -112,11 +112,11 @@ test("PDF text requires human confirmation and can be cited after lock without c
       confirm: true,
     })
   ).json();
-  const result = await (await extractPdfText(ctx, file.id)).json();
+  const result = await (await extractDocumentText(ctx, file.id)).json();
   assert.equal(result.content, "Tracked transit usability");
   assert.equal(result.truncated, false);
   assert.equal(await supplementalTranscript(ctx, locked.packet), "");
-  await assert.rejects(extractPdfText({ ...ctx, owner: "b" }, file.id), {
+  await assert.rejects(extractDocumentText({ ...ctx, owner: "b" }, file.id), {
     status: 404,
   });
   await assert.rejects(

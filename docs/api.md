@@ -17,27 +17,31 @@ All routes share the application’s origin. An ApplySpace account session uses 
 | `POST /api/applications` | `company, role, posting, source, location, workMode`. For an edited import, `originalPosting` keeps the original source text alongside the reviewed job description. An optional UUID v4 `requestId` makes a retried capture idempotent. Use `alreadyApplied: true` with the recorded `applied` date to log a previously submitted role with incomplete materials. A duplicate source returns existing matches unless the user explicitly chooses a separate application. |
 | `POST /api/applications/:id/posting` | Add missing posting text to a previously logged role. |
 | `GET /api/applications/:id` | Full application, locked packet, role files, interview and prep events, and talking points. |
-| `GET /api/applications/:id/interview-pack` | Returns the role-specific one-sentence prompt, evidence, `resumeFile` for the confirmed résumé and `supportingFiles` for this role. Optional `invitationId` selects a linked invitation; `includeInvitation=1` includes its saved message. The browser retrieves selected originals from the authenticated file endpoint and builds a single PDF. |
-| `POST /api/applications/:id/files` | Multipart PDF `file` (up to 8 MiB), `kind=resume` or `kind=support`, and optional `label`. To select a résumé for an unlocked draft, include `selectDraft=1` and its current `revision`. Uploading the same PDF again with the same kind returns the existing version. |
+| `PATCH /api/applications/:id` | Send `revision, company, role, location, workMode, source, posting` to correct a record. Saved submission materials retain their original content. |
+| `GET /api/applications/:id/interview-pack` | Uses the current company and role for the prompt, filename and title. Changed names at submission appear separately in the evidence. Returns the prompt, evidence, `resumeFile` for the confirmed résumé and `supportingFiles` for this role. Optional `invitationId` selects a linked invitation; `includeInvitation=1` includes its saved message. The browser retrieves selected originals from the authenticated file endpoint and builds a single PDF. |
+| `POST /api/applications/:id/files` | Multipart PDF or DOCX `file` (up to 8 MiB), `kind=resume` or `kind=support`, and optional `label`. To select a résumé for an unlocked draft, include `selectDraft=1` and its current `revision`. Uploading the same file again with the same kind returns the existing version. |
 | `DELETE /api/applications/:id/files/:resumeId` | Unlinks the file from this role. The library version and any locked submission keep their originals. |
 | `POST /api/applications/:id/draft` | `revision, resumeId, note`. Selects an owned résumé and saves the working note. |
 | `POST /api/applications/:id/lock` | `revision, confirm: true, applied: YYYY-MM-DD`. Takes the snapshot server-side and marks the role submitted. |
 | `POST /api/applications/:id/stage` | `revision, stage, outcome`. Stages after draft are submitted, screening, interviewing, decision and result. A result needs offer, rejected or withdrawn. When future events remain, submit `eventPolicy` of `keep`, `cancel` or `custom`. For `custom`, `keepEventIds` is the selected subset. |
 | `DELETE /api/applications/:id` | `revision, code`. Removes the confirmed record and associated events, linked invitations and notes. The résumé library remains. |
-| `GET /api/resumes` | Page of immutable version records. Supports `q, page, limit, kind`. The default list contains résumé candidates. |
+| `GET /api/resumes` | Page of saved version records. Supports `q, page, limit, kind`. The default list contains résumé candidates. |
 | `GET /api/resumes/:id` | One owned version with its saved text and file metadata. |
-| `POST /api/resumes` | Multipart `label, content, file`. Include résumé text, a PDF of up to 8 MiB, or both. |
-| `GET /api/resumes/:id/file` | Authenticated PDF download with the original filename. The object storage key stays server-side. |
-| `GET /api/resumes/:id/file?preview=1` | Authenticated inline PDF preview. |
-| `POST /api/resumes/:id/extract` | Returns text from the uploaded PDF for the user to review. |
+| `POST /api/resumes` | Multipart `label, content, file`. Include résumé text, a PDF or DOCX of up to 8 MiB, or a file and text together. |
+| `PATCH /api/resumes/:id` | Rename a version using `label` and `previousLabel`. |
+| `GET /api/resumes/:id/file` | Authenticated original file download with the original filename. The object storage key stays server-side. |
+| `GET /api/resumes/:id/file?preview=1` | Returns a PDF inline or a DOCX as a download. |
+| `GET /api/resumes/:id/preview-text` | Reads DOCX text for an owned résumé or supporting file. Viewing it leaves verified text and submitted materials unchanged. |
+| `POST /api/resumes/:id/extract` | Returns text from the uploaded résumé file for verification. |
 | `PATCH /api/resumes/:id/transcript` | Confirm reviewed document text with `content` and `confirmed: true`. |
 | `PATCH /api/resumes/:id/kind` | Set an eligible document to résumé (`resume`) or supporting material (`support`). |
 | `DELETE /api/resumes/:id` | Removes a version and its file when no draft, locked packet or role file references it. |
 | `GET /api/invitations`, `POST /api/invitations` | List messages or capture `sender, subject, body`. Pending messages can be matched to a submitted role. |
 | `PATCH /api/invitations/:id` | `applicationId` links an invitation to a submitted application without creating an event. |
 | `DELETE /api/invitations/:id` | Removes a saved message. Its previously scheduled event remains on the calendar. |
-| `POST /api/applications/:id/events` | `kind, title, starts, minutes, contact, note, finalRound, inviteId`. Times are epoch milliseconds. `kind` is interview or prep. A linked invitation and new event are saved in the same transaction. |
-| `PATCH /api/events/:id` | `status` is completed or cancelled. Completing the last scheduled final interview can advance the application to awaiting decision. Move a scheduled event using `starts, minutes, previousStarts, previousEnds` so that the round and linked invitation keep their IDs. |
+| `POST /api/applications/:id/events` | `kind, title, starts, minutes, contact, note, finalRound, inviteId`. `starts` is epoch milliseconds. Future prep can be scheduled independently of interview rounds. When an interview overlaps scheduled entries, a 409 names them. Send the returned `overlapIds` on retry after the user confirms. A linked invitation and new event are saved in the same transaction. |
+| `PATCH /api/events/:id` | Use `status` to complete an ended event, cancel a scheduled one, or undo completion with `scheduled`. Completing the last scheduled final interview can advance the application to awaiting decision. Move a scheduled event using `starts, minutes, previousStarts, previousEnds` so that the round and linked invitation keep their IDs. |
+| `DELETE /api/events/:id` | Delete the event using its last seen `status, starts, ends`. A linked invitation stays available for scheduling. |
 | `GET /api/events?from=…&to=…` | Calendar window in epoch milliseconds, up to 100 days. |
 | `GET /api/calendar.ics` | Downloadable calendar of upcoming and recent events in UTC. Use with calendar clients that support iCalendar import. |
 | `POST /api/applications/:id/points` | `text, source, quote`. Sources are personal, resume, posting or note. A cited quote must exactly match the immutable source. |

@@ -7,7 +7,26 @@ import { openLocalStorage } from "../scripts/local-storage.mjs";
 import { createApp, details, lockSubmission } from "../server/applications.js";
 import { attachRoleFile, removeRoleFile } from "../server/role-files.js";
 import { downloadResume, deleteResume } from "../server/resumes.js";
-import { overview } from "../src/record.js";
+import { materials, overview } from "../src/record.js";
+import { library } from "../src/workspace.js";
+
+test("the résumé library action and the application folder make selection explicit", () => {
+  const app = { id: "a", code: "A101", role: "Designer", company: "Atlas" };
+  const version = { id: "r", label: "Portfolio v1" };
+  const add = (html) => html.match(/data-act="upload"[^>]*>([^<]+)<\/button>/)?.[1];
+  const emptyList = { total: 0, pages: 1, page: 1 };
+  const list = { ...emptyList, total: 1 };
+  const unselected = materials(app, [version], list);
+  const selected = materials({ ...app, draft_resume: version.id }, [version], list);
+  const locked = materials({ ...app, packet: { resume: version }, draft_resume: version.id }, [version], list);
+
+  assert.equal(add(library([], emptyList, "", "resume")), "Add to résumé library");
+  assert.equal(add(library([version], list, "", "resume")), add(unselected));
+  assert.match(unselected, /Select a version or drop it here/);
+  assert.match(selected, /Portfolio v1<\/h2><p class="muted">Selected for this application\./);
+  assert.match(locked, /Selected for this working draft/);
+  assert.doesNotMatch(selected + locked, /Select a version or drop it here/);
+});
 
 test("the résumé and supporting-document panels keep their upload controls and files separate", () => {
   const record = {

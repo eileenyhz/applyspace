@@ -101,7 +101,7 @@ export function eventForm(app, kind, invite = null, event = null) {
     start = next
       ? Math.min(Date.now() + 86400000, next.starts - 31 * 60000)
       : Date.now() + 86400000;
-    if (start < earliest) start = null;
+    if (start < earliest) start = next.ends;
   }
   const context =
     '<p class="context">' +
@@ -157,11 +157,11 @@ export function eventForm(app, kind, invite = null, event = null) {
         : "Save interview";
   const before =
     !interview && next
-      ? '<p class="muted">Next interview · ' +
+      ? '<p class="muted">Next scheduled interview · ' +
         e(formatDay(next.starts)) +
         " · " +
         e(formatTime(next.starts)) +
-        "</p>"
+        ". You can also schedule prep for a later round.</p>"
       : "";
   return (
     '<form class="form" data-form="event">' +

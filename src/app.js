@@ -9,6 +9,7 @@ import {
 import {
   api,
   bindWorkspace,
+  addToResumeLibraryLabel,
   downloadCalendar,
   HttpError,
   e,
@@ -52,6 +53,7 @@ import {
 import {
   documentCompare,
   documentView,
+  loadWordPreviews,
   mountDocumentTools,
 } from "./documents.js";
 import { persistAngle } from "./angle-note.js";
@@ -60,6 +62,7 @@ import { mountGoogleSignIn } from "./account.js";
 
 const root = document.querySelector("#app"),
   modal = document.querySelector("#modal"),
+  discardDialog = document.querySelector("#discard-dialog"),
   toast = document.querySelector("#toast");
 const filters = {
   applications: listFilter("applications"),
@@ -135,21 +138,45 @@ function notify(message) {
   toastTimer = setTimeout(() => toast.classList.remove("show"), 3800);
 }
 let initialModalValues = "";
+let modalOpener, discardOpener;
 function modalValues() {
   const form = modal.querySelector("form");
   return form ? JSON.stringify(Array.from(new FormData(form), ([key,value]) =>
     [key, typeof value === "string" ? value : value.name ? [value.name,value.size,value.lastModified] : null])) : "";
 }
-function dismissModal() {
-  if (modalValues() !== initialModalValues && !window.confirm("Discard your unsaved changes?")) return;
-  modal.close();
+function dismissModal(trigger = document.activeElement) {
+  if (modalValues() === initialModalValues) {
+    modal.close();
+    return;
+  }
+  discardOpener = trigger;
+  discardDialog.showModal();
 }
 modal.addEventListener("cancel", ev => { ev.preventDefault(); dismissModal(); });
+discardDialog.addEventListener("submit", ev => {
+  ev.preventDefault();
+  discardDialog.close();
+  if (ev.submitter?.value === "discard") modal.close();
+});
+discardDialog.addEventListener("close", () => {
+  if (discardDialog.open) return;
+  if (modal.open && modal.contains(discardOpener)) discardOpener.focus();
+  discardOpener = null;
+});
+modal.addEventListener("close", () => {
+  if (modal.open) return;
+  if (discardDialog.open) discardDialog.close();
+  if (document.activeElement === document.body && modalOpener?.isConnected)
+    modalOpener.focus();
+  modalOpener = null;
+});
 function openModal(title, html) {
+  if (discardDialog.open) discardDialog.close();
   if (modal.open) modal.close();
   modal.innerHTML = `<header><h2 id="dialog-title">${e(title)}</h2><button type="button" class="icon-btn" data-act="close" aria-label="Close dialog">${icon("close")}</button></header><div class="dialog-body">${html}</div>`;
   initialModalValues = modalValues();
   modal.showModal();
+  loadWordPreviews(modal);
 }
 function showError(err, form) {
   const message =
@@ -317,6 +344,7 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
       );
     if (ticket !== sequence) return;
     root.innerHTML = shell(html, view, session);
+    loadWordPreviews(root);
     if (view === "capture-review" || view === "log-applied")
       void checkCaptureMatches(
         root.querySelector(
@@ -387,7 +415,7 @@ function flushAngle(form) {
 }
 function uploadModal() {
   openModal(
-    "Add to résumé library",
+    addToResumeLibraryLabel,
     `<form class="form" data-form="upload"><label>Version name<input name="label" required maxlength="120" placeholder="e.g. Product résumé · v2"></label><label>PDF or DOCX <span class="muted">Up to 8 MB</span><input type="file" name="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><label>Résumé text<textarea name="content" maxlength="24000" rows="6" placeholder="Paste your résumé or its key project descriptions"></textarea></label><p class="muted">Save a reusable version to your library. Choose “Use version” in Materials to select it for this application.</p>${submit("Save version")}</form>`,
   );
 }
@@ -603,7 +631,7 @@ async function act(target) {
         <label>Work arrangement<select name="workMode">${options(Object.fromEntries(modes.map(m=>[m,m])),active.work_mode)}</select></label>
         <label>Posting source<input name="source" maxlength="1200" value="${e(active.source)}"></label>
         <label>Job description<textarea name="posting" maxlength="24000" rows="6" ${active.submitted ? "" : "required"}>${e(active.posting)}</textarea></label>
-        ${active.packet ? '<small>Quick Recall keeps the original submitted snapshot.</small>' : ""}${submit("Save changes")}</form>`);
+        ${active.packet ? '<small>Company and role corrections appear in Quick Recall and interview prep. The submitted résumé and job description stay on file.</small>' : ""}${submit("Save changes")}</form>`);
       return;
     case "read-supplemental":
       openModal(
@@ -612,7 +640,7 @@ async function act(target) {
       );
       return;
     case "close":
-      dismissModal();
+      dismissModal(target);
       return;
     case "reload":
       if (modal.open) modal.close();
@@ -763,7 +791,7 @@ async function act(target) {
       const original = p.originalPosting || p.original_posting;
       const edited = original && original !== p.posting;
       openModal(
-        "Saved job posting",
+        p === active.packet ? "Job posting at submission" : "Saved job posting",
         `<span class="eyebrow">#${e(active.code)} · ${formatDay(p.captured || active.created)}</span><h3>${e(p.company)} · ${e(p.role)}</h3>${edited ? "<h3>Reviewed posting</h3>" : ""}<p class="source-text">${e(p.posting)}</p>${edited ? '<details><summary>Original imported posting</summary><p class="source-text">' + e(original) + "</p></details>" : ""}<hr><p>${e(p.workMode || active.work_mode)} · ${e(p.location || "Location unspecified")}</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original source</a>' : '<p class="muted">' + e(p.source) + "</p>"}`,
       );
       return;
@@ -1170,6 +1198,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (target.tagName === "A") ev.preventDefault();
   if (target.disabled) return;
+  if (!modal.open && root.contains(target)) modalOpener = target;
   target.disabled = true;
   try {
     await act(target);
@@ -1194,7 +1223,7 @@ document.addEventListener("submit", async (ev) => {
     form.querySelector("[data-overlap]")?.remove();
     if (form.dataset.form === "event" && error.overlapIds?.length) {
       pendingEvent.overlapIds = error.overlapIds;
-      form.querySelector(".actions").insertAdjacentHTML("beforebegin", '<label class="check" data-overlap><input type="checkbox" name="confirmOverlap"> Keep both interviews at this time</label>');
+      form.querySelector(".actions").insertAdjacentHTML("beforebegin", '<label class="check" data-overlap><input type="checkbox" name="confirmOverlap"> Keep the existing calendar entries and save this interview at this time</label>');
     }
     showError(error, form);
   } finally {
