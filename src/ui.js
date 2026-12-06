@@ -11,7 +11,12 @@ export const outcomes = {
   rejected: "Rejected",
   withdrawn: "Withdrawn",
 };
+export const confirmResumeSentLabel = "Confirm résumé sent";
 export const addToResumeLibraryLabel = "Add to résumé library";
+export const intakeLabels = {
+  save: "Save a job for later",
+  log: "Log a submitted application",
+};
 export const modes = ["Unspecified", "Hybrid", "Remote", "On-site"];
 export const e = (value) =>
   String(value ?? "").replace(
@@ -131,7 +136,7 @@ export function packetStep(a, current) {
     ["Capture", "application"],
     ["Materials", "materials"],
     ["Your angle", "angle"],
-    ["Submit & lock", "review"],
+    [a.packet ? "Review draft" : confirmResumeSentLabel, "review"],
   ];
   return `<nav class="stepper" aria-label="Application steps">${l.map(([name, route], i) => `<a class="${i === current ? "active" : i < current ? "done" : ""}" href="#${route}/${e(a.id)}" ${i === current ? 'aria-current="step"' : ""}><span>${i < current ? icon("check") : i + 1}</span>${name}</a>`).join("")}</nav>`;
 }

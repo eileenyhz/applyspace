@@ -7,8 +7,30 @@ import { openLocalStorage } from "../scripts/local-storage.mjs";
 import { createApp, details, lockSubmission } from "../server/applications.js";
 import { attachRoleFile, removeRoleFile } from "../server/role-files.js";
 import { downloadResume, deleteResume } from "../server/resumes.js";
-import { materials, overview } from "../src/record.js";
+import { materials, overview, review } from "../src/record.js";
 import { library } from "../src/workspace.js";
+
+test("résumé confirmation explains what is kept and distinguishes later working drafts", () => {
+  const app = {
+    id: "role", code: "A101", role: "Designer", company: "Atlas",
+    submitted: "2026-01-15", draft_resume: "v1", events: [],
+  };
+  const original = { id: "v1", label: "Portfolio v1" };
+  const newer = { id: "v2", label: "Portfolio v2" };
+  const versions = [original, newer];
+  const firstReview = review(app, versions);
+  assert.match(overview(app), /Confirm résumé sent<\/a>/);
+  assert.match(firstReview, /type="submit">Confirm résumé sent<\/button>/);
+  assert.match(firstReview, /keeps this version even if you upload a newer one/);
+  assert.match(firstReview, /name="confirm" required/);
+
+  const saved = { ...app, packet: { resume: original }, draft_resume: "v2" };
+  const draft = review(saved, versions);
+  assert.match(draft, /Review working draft/);
+  assert.match(draft, /Working résumé[\s\S]*?Portfolio v2/);
+  assert.match(draft, /Résumé sent<\/h2><p>Portfolio v1 was submitted/);
+  assert.doesNotMatch(draft, /data-form="lock"|Confirm résumé sent/);
+});
 
 test("the résumé library action and the application folder make selection explicit", () => {
   const app = { id: "a", code: "A101", role: "Designer", company: "Atlas" };

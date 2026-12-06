@@ -9,6 +9,7 @@ import {
 import {
   api,
   bindWorkspace,
+  intakeLabels,
   addToResumeLibraryLabel,
   downloadCalendar,
   HttpError,
@@ -214,7 +215,8 @@ function setTitle(view) {
     resumes: "Résumé library",
     calendar: "Prep calendar",
     brief: "Interview brief",
-    capture: "Capture opportunity",
+    capture: intakeLabels.save,
+    "log-applied": intakeLabels.log,
   };
   document.title = (names[view] || "Application file") + " · ApplySpace";
 }
@@ -340,7 +342,7 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
       html = heading(
         "Page not found",
         "Choose a workspace section to continue.",
-        link("Workspace", "applications"),
+        link("Applications", "applications"),
       );
     if (ticket !== sequence) return;
     root.innerHTML = shell(html, view, session);
@@ -388,7 +390,7 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
       heading(
         "Unable to open workspace",
         message,
-        button("Retry", "reload") + link("Workspace", "applications"),
+        button("Retry", "reload") + link("Applications", "applications"),
       ),
     );
   }
@@ -484,10 +486,10 @@ async function attachRoleFile(zone, files) {
     showError(failure, host);
   }
 }
-function stageModal() {
+function stageModal(app) {
   openModal(
     "Update hiring stage",
-    `<form class="form" data-form="stage"><label>Stage<select name="stage" id="stage-select">${options(Object.fromEntries(Object.entries(stages).filter(([s]) => s !== "draft")), active.stage)}</select></label><div id="outcome" ${active.stage === "result" ? "" : "hidden"}><label>Outcome<select name="outcome">${options(outcomes, active.outcome)}</select></label>${eventPolicyField(active)}</div>${submit("Save stage")}</form>`,
+    `<form class="form" data-form="stage" data-application-id="${e(app.id)}" data-revision="${app.revision}"><p class="context">${e(app.company)} · ${e(app.role)} · #${e(app.code)}</p><label>Stage<select name="stage" id="stage-select">${options(Object.fromEntries(Object.entries(stages).filter(([s]) => s !== "draft")), app.stage)}</select></label><div id="outcome" ${app.stage === "result" ? "" : "hidden"}><label>Outcome<select name="outcome">${options(outcomes, app.outcome)}</select></label>${eventPolicyField(app)}</div>${submit("Save stage")}</form>`,
   );
 }
 function pointModal(p) {
@@ -796,9 +798,12 @@ async function act(target) {
       );
       return;
     }
-    case "change-stage":
-      stageModal();
+    case "change-stage": {
+      const app = id ? await api("applications/" + encodeURIComponent(id)) : active;
+      if (id && (!target.isConnected || modalOpener !== target || route().view !== view)) return;
+      stageModal(app);
       return;
+    }
     case "delete-app":
       openModal(
         "Delete application file?",
@@ -1094,20 +1099,23 @@ async function submitted(form) {
           revision: active.revision,
         },
       });
-      notify("Submitted packet locked");
+      notify("Submitted résumé confirmed");
       go("record/" + active.id);
       return;
-    case "stage":
+    case "stage": {
+      const appId = form.dataset.applicationId;
       if (data.eventPolicy === "custom")
         data.keepEventIds = fd.getAll("keepEventIds");
       else delete data.keepEventIds;
-      await api("applications/" + active.id + "/stage", {
+      await api("applications/" + encodeURIComponent(appId) + "/stage", {
         method: "POST",
-        data: { ...data, revision: active.revision },
+        data: { ...data, revision: Number(form.dataset.revision) },
       });
-      modal.close();
-      await render();
+      if (modal.contains(form)) modal.close();
+      notify("Hiring stage updated");
+      await render({ focusControl: route().view === "applications" ? "edit-stage-" + appId : "" });
       return;
+    }
     case "delete-app":
       await api("applications/" + active.id, {
         method: "DELETE",

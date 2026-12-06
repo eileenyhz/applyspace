@@ -5,6 +5,7 @@ import {
   e,
   formatDay,
   heading,
+  intakeLabels,
   link,
   localDay,
   options,
@@ -53,9 +54,9 @@ export function appliedForm(draft = {}) {
     Object.entries(stages).filter(([value]) => value !== "draft"),
   );
   return (
-    back("applications", "Workspace") +
+    back("applications", "Applications") +
     heading(
-      "Already applied",
+      intakeLabels.log,
       "Record an application and add its submitted materials whenever you have them.",
     ) +
     `<form class="panel form" data-form="log-applied"><div class="form-pair">
@@ -99,5 +100,5 @@ export async function checkCaptureMatches(form, source) {
 export const postingSupplementForm = (app) =>
   `<form class="form" data-form="supplement-posting"><label>Job description<textarea name="posting" maxlength="24000" rows="10" required></textarea></label>
     <label>Source link or name<input name="source" maxlength="1200" value="${e(app.source)}" ${app.source ? "readonly" : ""}></label>
-    ${app.packet ? '<p class="muted">This copy will be marked as added after the submitted packet was locked.</p>' : ""}
+    ${app.packet ? '<p class="muted">This copy will be marked as added after you confirmed the résumé you sent.</p>' : ""}
     ${submit("Save posting")}</form>`;

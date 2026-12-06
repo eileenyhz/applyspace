@@ -570,6 +570,27 @@ td small {
 .badge {
   background: #f1efea;
 }
+.stage-edit {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+}
+.stage-edit .badge::after {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-0.1em) rotate(45deg);
+}
+.stage-edit:hover .badge {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
 .badge.draft {
   background: #f4f2ef;
   border: 1px dashed #adaaa3;
@@ -1701,6 +1722,9 @@ dialog header {
   .application-table .company-mark,
   .application-table td:last-child {
     display: none;
+  }
+  .application-table .stage-edit {
+    min-height: 2.75rem;
   }
   .application-table .file-cell {
     grid-column: 1 / -1;

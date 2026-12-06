@@ -289,7 +289,7 @@ export async function saveDraft(ctx, id, data) {
 }
 export async function lockSubmission(ctx, id, data) {
   const app = await getApp(ctx, id);
-  if (app.packet) reject(409, "This submission is already locked.");
+  if (app.packet) reject(409, "You already confirmed the résumé sent for this application.");
   if (!app.draft_resume || data.confirm !== true)
     reject(400, "Choose a résumé, then confirm that you sent it.");
   const resume = await first(
