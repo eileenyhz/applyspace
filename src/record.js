@@ -143,8 +143,10 @@ function roleFiles(a) {
 
 export function overview(a) {
   const packAction = a.submitted || a.packet ? interviewPackButton(a.id) : "";
-  const recordAction = a.packet
+  const recorded = Boolean(a.packet?.resume);
+  const recordAction = recorded
     ? link("Quick Recall", "record/" + a.id, "", "recall")
+    : a.submitted && (a.packet || !a.draft_resume) ? button("Record résumé sent", "record-sent-version", "", idAttr(a.id))
     : link(
         a.submitted ? confirmResumeSentLabel : "Choose materials",
         "materials/" + a.id,
@@ -156,7 +158,7 @@ export function overview(a) {
     heading(a.role, a.company + " · #" + a.code, packAction + recordAction) +
     `<div class="split"><div class="stack"><section class="panel"><div class="panel-title"><h2>Application file</h2>${badge(a)}</div><dl class="facts"><div><dt>Captured</dt><dd>${formatDay(a.created)}</dd></div><div><dt>Work arrangement</dt><dd>${e(a.work_mode)}</dd></div>${a.location ? "<div><dt>Location</dt><dd>" + e(a.location) + "</dd></div>" : ""}${a.submitted ? "<div><dt>Submitted</dt><dd>" + formatDay(a.submitted) + "</dd></div>" : ""}</dl><div class="actions">${a.posting ? (a.packet && !a.packet.posting ? button("View added posting", "read-supplemental") : button("View posting", "current-posting")) : button("Add saved posting", "supplement-posting")}${a.packet ? link("Edit working draft", "materials/" + a.id) : ""}</div></section>
  ${roleFiles(a)}<section class="panel"><div class="panel-title"><h2>Interview rounds & prep</h2>${a.submitted && a.stage !== "result" ? button("Add round", "add-interview") + (!a.packet ? button("Schedule prep", "add-prep") : "") : ""}</div>${eventList(a)}</section></div>
- <aside class="stack"><section class="panel ${a.packet ? "archive" : "draft"}"><span class="eyebrow">${a.packet ? "Confirmed submission" : a.submitted ? "Submission logged · résumé pending" : "Working draft"}</span><h2>${e(a.packet?.resume.label || (a.submitted ? "Submitted résumé unconfirmed" : "Application materials"))}</h2><p>${e(a.packet?.note || a.draft_note || "No application note saved.")}</p><div class="actions">${link(a.packet ? "Open submission" : "Choose résumé", (a.packet ? "record/" : "materials/") + a.id)}</div></section>
+ <aside class="stack"><section class="panel ${a.packet ? "archive" : "draft"}"><span class="eyebrow">${recorded ? "Confirmed submission" : a.submitted ? "Submission logged · résumé pending" : "Working draft"}</span><h2>${e(a.packet?.resume?.label || (a.submitted ? "Submitted résumé unconfirmed" : "Application materials"))}</h2><p>${e(a.packet?.note || a.draft_note || "No application note saved.")}</p><div class="actions">${recorded ? link("Open submission", "record/" + a.id) : a.submitted ? button("Record version", "record-sent-version", "", idAttr(a.id)) : link("Choose résumé", "materials/" + a.id)}</div></section>
  <div class="panel"><h2>Manage application</h2><div class="actions">${button("Edit application details", "edit-application")}${a.submitted ? button("Update stage", "change-stage") : ""}${button("Delete file", "delete-app", "quiet danger")}</div></div></aside></div>`
   );
 }
@@ -189,7 +191,7 @@ export function review(a, versions) {
   const url = safeURL(a.source);
   return (
     fileHeader(a, a.packet ? "Review working draft" : "Review résumé", 3) +
-    `<div class="split"><section class="panel"><span class="eyebrow">${a.packet ? "Working résumé" : "Selected résumé"}</span>${paper(v.label, v.content, v.filename)}<div class="actions">${button("Preview résumé", "resume", "", idAttr(v.id))}${fileDownload(v)}${a.posting ? button("Saved posting", "posting") : ""}</div><hr><span class="eyebrow">Your note</span><p class="quote">${e(a.draft_note || "No note saved.")}</p></section><aside class="panel">${a.packet ? `<h2>Résumé sent</h2><p>${e(a.packet.resume.label)} was submitted on ${formatDay(a.submitted)}.</p><div class="actions">${link("View submitted résumé record", "record/" + a.id, "primary")}</div>` : `<h2>Record what you sent</h2><p class="muted">After you apply with the employer, confirm the résumé you sent. ApplySpace keeps this version even if you upload a newer one.</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original posting</a>' : ""}<form class="form" data-form="lock"><label>Date submitted<input type="date" name="applied" value="${e(a.submitted || localDay())}" ${a.submitted ? "readonly" : ""} max="${localDay()}" required></label><label class="check"><input type="checkbox" name="confirm" required> I submitted this résumé for this role.</label>${submit(confirmResumeSentLabel)}</form>`}</aside></div>`
+    `<div class="split"><section class="panel"><span class="eyebrow">${a.packet ? "Working résumé" : "Selected résumé"}</span>${paper(v.label, v.content, v.filename)}<div class="actions">${button("Preview résumé", "resume", "", idAttr(v.id))}${fileDownload(v)}${a.posting ? button("Saved posting", "posting") : ""}</div><hr><span class="eyebrow">Your note</span><p class="quote">${e(a.draft_note || "No note saved.")}</p></section><aside class="panel">${a.packet?.resume ? `<h2>Résumé sent</h2><p>${e(a.packet.resume.label)} was submitted on ${formatDay(a.submitted)}.</p><div class="actions">${link("View submitted résumé record", "record/" + a.id, "primary")}</div>` : `<h2>Record what you sent</h2><p class="muted">After you apply with the employer, confirm the résumé you sent. ApplySpace keeps this version even if you upload a newer one.</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original posting</a>' : ""}<form class="form" data-form="lock"><label>Date submitted<input type="date" name="applied" value="${e(a.submitted || localDay())}" ${a.submitted ? "readonly" : ""} max="${localDay()}" required></label><label class="check"><input type="checkbox" name="confirm" required> I submitted this résumé for this role.</label>${submit(confirmResumeSentLabel)}</form>`}</aside></div>`
   );
 }
 export function recallRecord(a) {
@@ -201,9 +203,15 @@ export function recallRecord(a) {
     next =
       a.stage !== "result" &&
       a.events.find((x) => x.status === "scheduled" && x.ends >= Date.now());
+  const resumeSummary = p.resume
+    ? `<span class="lock-label">${icon("lock")} As submitted</span><h2>${e(p.resume.label)}</h2><p>${e((p.resume.content || "").split("\n").find(Boolean)?.slice(0, 220) || p.resume.filename)}</p>${a.draft_resume !== p.resume.id ? '<p class="faint">Your working draft uses a different version.</p>' : ""}`
+    : '<p class="muted">No résumé version recorded for this submission.</p>';
+  const resumeAction = p.resume
+    ? button("View submitted résumé", "submitted-resume", "primary")
+    : button("Record version", "record-sent-version", "primary", idAttr(a.id));
   return (
     back("recall", "Quick Recall") +
-    `<div class="record-bar"><div>${icon("recall")} <strong>${e(a.role)}</strong><span>${e(a.company)} · #${e(a.code)}</span></div><div class="actions">${interviewPackButton(a.id)}${link("Switch role", "recall")}</div></div><div class="recall-layout"><section class="panel archive reading"><div class="archive-row"><span class="eyebrow">The role</span><div><h2>${e(a.role)}</h2><p>${e(a.company)} · #${e(a.code)} · Submitted ${formatDay(p.applied)}</p>${previousNames}</div></div><div class="archive-row"><span class="eyebrow">What you sent</span><div><span class="lock-label">${icon("lock")} As submitted</span><h2>${e(p.resume.label)}</h2><p>${e(p.resume.content.split("\n").find(Boolean)?.slice(0, 220) || p.resume.filename)}</p>${a.draft_resume !== p.resume.id ? '<p class="faint">Your working draft uses a different version.</p>' : ""}</div></div><div class="archive-row"><span class="eyebrow">Why, in your words</span><blockquote>${e(p.note || "No note saved for this application.")}</blockquote></div></section><aside class="panel soft"><span class="eyebrow">Next step</span>${badge(a)}<h2>${e(next?.title || "Application status")}</h2><p>${next ? formatDay(next.starts) + " · " + formatTime(next.starts) : e(outcomes[a.outcome] || stages[a.stage])}</p><div class="actions">${link("Interview brief", "brief/" + a.id)}</div></aside></div><section class="posting"><span class="eyebrow">${p.originalPosting ? "From your reviewed posting" : "From the saved posting"} · ${formatDay(p.captured)}</span><p>${e(p.posting.slice(0, 320) || "No job description was on file when you confirmed the résumé you sent.")}${p.posting.length > 320 ? "…" : ""}</p></section><div class="actions">${button("View submitted résumé", "submitted-resume", "primary")}${p.posting ? button("View saved posting", "posting") : a.posting ? button("View added posting", "read-supplemental") : button("Add saved posting", "supplement-posting")}${link("Application file", "application/" + a.id)}</div>${roleFiles(a)}`
+    `<div class="record-bar"><div>${icon("recall")} <strong>${e(a.role)}</strong><span>${e(a.company)} · #${e(a.code)}</span></div><div class="actions">${interviewPackButton(a.id)}${link("Switch role", "recall")}</div></div><div class="recall-layout"><section class="panel archive reading"><div class="archive-row"><span class="eyebrow">The role</span><div><h2>${e(a.role)}</h2><p>${e(a.company)} · #${e(a.code)} · Submitted ${formatDay(p.applied)}</p>${previousNames}</div></div><div class="archive-row"><span class="eyebrow">What you sent</span><div>${resumeSummary}</div></div><div class="archive-row"><span class="eyebrow">Why, in your words</span><blockquote>${e(p.note || "No note saved for this application.")}</blockquote></div></section><aside class="panel soft"><span class="eyebrow">Next step</span>${badge(a)}<h2>${e(next?.title || "Application status")}</h2><p>${next ? formatDay(next.starts) + " · " + formatTime(next.starts) : e(outcomes[a.outcome] || stages[a.stage])}</p><div class="actions">${link("Interview brief", "brief/" + a.id)}</div></aside></div><section class="posting"><span class="eyebrow">${p.originalPosting ? "From your reviewed posting" : "From the saved posting"} · ${formatDay(p.captured)}</span><p>${e((p.posting || "").slice(0, 320) || "No job description was on file when you confirmed the résumé you sent.")}${p.posting?.length > 320 ? "…" : ""}</p></section><div class="actions">${resumeAction}${p.posting ? button("View saved posting", "posting") : a.posting ? button("View added posting", "read-supplemental") : button("Add saved posting", "supplement-posting")}${link("Application file", "application/" + a.id)}</div>${roleFiles(a)}`
   );
 }
 const sourceLabels = {
@@ -214,7 +222,7 @@ const sourceLabels = {
   personal: "Your observation",
 };
 export function brief(a, session) {
-  if (!a.packet) return overview(a);
+  if (!a.packet?.resume) return overview(a);
   const postingLabel = a.packet.originalPosting
     ? "Reviewed posting"
     : "Saved posting";

@@ -161,6 +161,8 @@ export async function listApps(ctx, p) {
   const q = foldSearch(field(p.get("q"), "search", 180));
   const stage = p.get("stage") || "all";
   if (stage !== "all") choice(stage, STAGES, "stage");
+  const sent = p.get("sent");
+  if (sent) choice(sent, ["recorded", "missing"], "résumé status");
   const limit = Math.min(
     50,
     Math.max(1, Math.trunc(Number(p.get("limit")) || 10)),
@@ -177,11 +179,16 @@ export async function listApps(ctx, p) {
     args.push(term);
   }
   if (p.get("locked") === "1") terms.push("a.packet IS NOT NULL");
+  if (sent) {
+    terms.push("a.submitted IS NOT NULL");
+    terms.push(sent === "recorded"
+      ? "json_extract(a.packet,'$.resume') IS NOT NULL"
+      : "json_extract(a.packet,'$.resume') IS NULL");
+  }
   if (p.get("submitted") === "1" || p.get("active") === "1")
     terms.push("a.submitted IS NOT NULL");
   if (p.get("active") === "1") terms.push("a.stage<>'result'");
   if (p.get("due") === "1") {
-    terms.push("a.stage<>'result'");
     terms.push(`EXISTS(SELECT 1 FROM events e WHERE e.owner=a.owner AND e.application_id=a.id
       AND e.status='scheduled' AND e.starts BETWEEN ? AND ?)`);
     args.push(now, now + 4 * 86400000);
@@ -203,24 +210,29 @@ export async function listApps(ctx, p) {
   const where = terms.join(" AND ");
   const pages = Math.max(1, Math.ceil(total / limit)),
     page = Math.min(pages, wantedPage);
-  const fields = `a.id,a.code,a.company,a.role,a.stage,a.outcome,a.updated,a.submitted,
+  const fields = `a.id,a.code,a.company,a.role,a.stage,a.outcome,a.updated,a.submitted,a.revision,
     json_extract(a.packet,'$.resume.label') AS version,
-    (SELECT e.starts FROM events e WHERE a.stage<>'result' AND e.owner=a.owner AND e.application_id=a.id AND e.status='scheduled' AND e.starts>=? ORDER BY e.starts,e.id LIMIT 1) AS next_starts,
-    (SELECT e.title FROM events e WHERE a.stage<>'result' AND e.owner=a.owner AND e.application_id=a.id AND e.status='scheduled' AND e.starts>=? ORDER BY e.starts,e.id LIMIT 1) AS next_title`;
+    (SELECT e.starts FROM events e WHERE e.owner=a.owner AND e.application_id=a.id AND e.status='scheduled' AND e.starts>=? ORDER BY e.starts,e.id LIMIT 1) AS next_starts,
+    (SELECT e.title FROM events e WHERE e.owner=a.owner AND e.application_id=a.id AND e.status='scheduled' AND e.starts>=? ORDER BY e.starts,e.id LIMIT 1) AS next_title`;
   const sort = Object.hasOwn(SORTS, p.get("sort"))
     ? SORTS[p.get("sort")]
     : SORTS.updated;
-  const items = await rows(
-    ctx,
-    `SELECT ${fields} FROM applications a WHERE ${where} ORDER BY ${sort},a.id LIMIT ? OFFSET ?`,
-    now,
-    now,
-    ...args,
-    limit,
-    (page - 1) * limit,
-  );
+  const [items, upcoming] = await Promise.all([
+    rows(ctx,
+      `SELECT ${fields} FROM applications a WHERE ${where} ORDER BY ${sort},a.id LIMIT ? OFFSET ?`,
+      now, now, ...args, limit, (page - 1) * limit,
+    ),
+    rows(ctx,
+      `SELECT e.id,e.application_id,e.kind,e.title,e.starts,e.ends,a.company,a.role,a.code
+       FROM events e JOIN applications a ON a.owner=e.owner AND a.id=e.application_id
+       WHERE e.owner=? AND e.status='scheduled' AND e.starts>=?
+       ORDER BY e.starts,e.id LIMIT 2`,
+      ctx.owner, now,
+    ),
+  ]);
   return json({
     items,
+    upcoming,
     counts,
     total,
     page,
@@ -289,20 +301,24 @@ export async function saveDraft(ctx, id, data) {
 }
 export async function lockSubmission(ctx, id, data) {
   const app = await getApp(ctx, id);
-  if (app.packet) reject(409, "You already confirmed the résumé sent for this application.");
-  if (!app.draft_resume || data.confirm !== true)
+  if (app.packet?.resume) reject(409, "You already confirmed the résumé sent for this application.");
+  const direct = data.resumeId !== undefined;
+  if (direct && !app.submitted)
+    reject(409, "Record the application as submitted before adding its sent résumé.");
+  const resumeId = direct ? field(data.resumeId, "résumé version", 80, true) : app.draft_resume;
+  if (!resumeId || data.confirm !== true)
     reject(400, "Choose a résumé, then confirm that you sent it.");
   const resume = await first(
     ctx,
     "SELECT id,label,content,filename,bytes,CASE WHEN storage_key LIKE 'docx/%' THEN 'docx' ELSE 'pdf' END AS format FROM resume_versions WHERE owner=? AND id=? AND kind='resume'",
     ctx.owner,
-    app.draft_resume,
+    resumeId,
   );
   if (!resume) missing();
   const now = timestamp();
   const applied =
     app.submitted || appliedDate(data.applied || now.slice(0, 10));
-  const packet = {
+  const packet = app.packet ? { ...app.packet, resume } : {
     resume,
     note: app.draft_note,
     posting: app.posting,
@@ -321,14 +337,20 @@ export async function lockSubmission(ctx, id, data) {
   requireChange(
     await run(
       ctx,
-      `UPDATE applications SET packet=?,stage=CASE WHEN stage='draft' THEN 'submitted' ELSE stage END,submitted=?,updated=?,revision=revision+1
-    WHERE owner=? AND id=? AND packet IS NULL AND revision=?`,
+      `UPDATE applications SET packet=?,draft_resume=coalesce(draft_resume,?),stage=CASE WHEN stage='draft' THEN 'submitted' ELSE stage END,submitted=?,updated=?,revision=revision+1
+    WHERE owner=? AND id=? AND json_extract(packet,'$.resume') IS NULL AND revision=?
+      AND EXISTS (SELECT 1 FROM resume_versions r WHERE r.owner=applications.owner
+        AND r.id=? AND r.kind='resume' AND r.label=? AND r.content=?)`,
       JSON.stringify(packet),
+      resumeId,
       applied,
       now,
       ctx.owner,
       id,
       positiveRevision(data.revision),
+      resumeId,
+      resume.label,
+      resume.content,
     ),
   );
   return json(await getApp(ctx, id));
