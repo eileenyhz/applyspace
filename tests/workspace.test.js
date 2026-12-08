@@ -118,6 +118,67 @@ function setup(t) {
   };
 }
 
+test("a submitted role can record its missing résumé once without rewriting the application history", async (t) => {
+  const s = setup(t);
+  const app = (await s.call("applications", "POST", {
+    company: "Atlas", role: "Designer", alreadyApplied: true, applied: "2025-01-01", stage: "interviewing",
+  })).data;
+  const draft = await s.record();
+  const v = await s.version(), other = await s.version("Private", "two");
+  const route = "applications/" + app.id + "/lock";
+  const payload = {resumeId:v.id, revision:app.revision, confirm:true};
+  assert.equal((await s.call("applications/" + draft.id + "/lock","POST",{...payload, revision:draft.revision})).status,409);
+  assert.equal((await s.call(route,"POST",{...payload, resumeId:other.id})).status,404);
+  assert.equal((await s.call(route,"POST",{...payload, revision:app.revision+1})).status,409);
+  assert.deepEqual((await s.call("applications?sent=missing")).data.items.map(a=>a.id), [app.id]);
+  const locked = (await s.call(route,"POST",payload)).data;
+  assert.equal(locked.stage, app.stage);
+  assert.equal(locked.submitted, app.submitted);
+  assert.equal(locked.packet.resume.id, v.id);
+  assert.equal(locked.packet.applied, app.submitted);
+  assert.equal((await s.call("applications?sent=missing")).data.total, 0);
+  assert.equal((await s.call(route,"POST",{...payload, revision:locked.revision})).status,409);
+  s.sql.prepare("UPDATE resume_versions SET label='Renamed' WHERE id=?").run(v.id);
+  const list = (await s.call("applications?sent=recorded&stage=interviewing")).data;
+  assert.deepEqual(list.items.map(a=>[a.id,a.version,a.revision]), [[app.id,v.label,locked.revision]]);
+  assert.equal((await s.call("applications/" + app.id + "/interview-pack")).data.sections.find(x=>x.id==="RESUME").text.includes(v.label),true);
+
+  // A historical packet with a missing résumé still owns its original posting, note and dates.
+  const oldPacket = {...locked.packet, posting:"Original posting", note:"Original note", resume:null};
+  s.sql.prepare("UPDATE applications SET packet=? WHERE id=?").run(JSON.stringify(oldPacket), app.id);
+  const recovered = await s.call(route,"POST",{...payload, revision:locked.revision});
+  assert.equal(recovered.status,200);
+  const {resume,...rest} = recovered.data.packet;
+  assert.deepEqual({...rest,resume:null},oldPacket);
+  assert.equal(resume.id,v.id);
+});
+
+test("upcoming shows the next two scheduled events across roles independently of the list filters", async t => {
+  const s = setup(t);
+  const a=await s.record(), b=await s.record("one"," B"), other=await s.record("two");
+  const insert = s.sql.prepare(`INSERT INTO events(owner,id,application_id,kind,title,starts,ends,contact,note,status,final_round,created)
+    VALUES(?,?,?,?,?,?,?,'','',?,0,'2025-01-01')`);
+  const now=Date.now();
+  for(const [id,app,kind,minutes,status,owner] of [
+    ["before",a,"interview",-30,"scheduled","one"],["closed",a,"prep",1,"completed","one"],
+    ["cancel",a,"interview",2,"cancelled","one"],["foreign",other,"prep",3,"scheduled","two"],
+    ["soon",b,"prep",4,"scheduled","one"],["later",a,"interview",5,"scheduled","one"],
+    ["last",b,"interview",6,"scheduled","one"],
+  ]) {
+    const start=now+minutes*60000;
+    insert.run(owner,id,app.id,kind,id,start,start+60000,status);
+  }
+  const {data} = await s.call("applications?q=no-match&page=2&sent=missing");
+  assert.equal(data.total,0);
+  assert.deepEqual(data.upcoming.map(e=>[e.id,e.application_id,e.kind,e.role]), [
+    ["soon",b.id,"prep",b.role],["later",a.id,"interview",a.role],
+  ]);
+  s.sql.prepare("UPDATE applications SET stage='result' WHERE owner=? AND id=?").run("one", b.id);
+  const kept = (await s.call("applications?due=1&sort=next")).data;
+  assert.deepEqual(kept.items.map(row => row.id), [b.id, a.id]);
+  assert.equal(kept.upcoming[0].id, "soon");
+});
+
 test("correcting a role updates accent-insensitive search while preserving its submitted snapshot", async (t) => {
   const s = setup(t);
   const app = await s.locked();

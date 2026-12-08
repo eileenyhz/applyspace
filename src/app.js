@@ -60,6 +60,7 @@ import {
 import { persistAngle } from "./angle-note.js";
 import { listFilter, listHash } from "./list-state.js";
 import { mountGoogleSignIn } from "./account.js";
+import { downloadSentText, findVersions, mountSentSearch, recordSentForm, sentDocument } from "./sent-resume.js";
 
 const root = document.querySelector("#app"),
   modal = document.querySelector("#modal"),
@@ -370,8 +371,8 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
     } else if (focusControl) {
       const control = document.getElementById(focusControl);
       const fallback =
-        root.querySelector(".pager button:not(:disabled)") ||
-        document.getElementById("workspace-search");
+        (focusControl.startsWith("sent-version-") && document.getElementById("list-filters-trigger")) ||
+        root.querySelector(".pager button:not(:disabled)") || document.getElementById("workspace-search");
       (control && !control.disabled ? control : fallback)?.focus({
         preventScroll: true,
       });
@@ -415,11 +416,26 @@ function flushAngle(form) {
     },
   );
 }
-function uploadModal() {
+function uploadModal(sentFor = "") {
   openModal(
     addToResumeLibraryLabel,
-    `<form class="form" data-form="upload"><label>Version name<input name="label" required maxlength="120" placeholder="e.g. Product résumé · v2"></label><label>PDF or DOCX <span class="muted">Up to 8 MB</span><input type="file" name="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><label>Résumé text<textarea name="content" maxlength="24000" rows="6" placeholder="Paste your résumé or its key project descriptions"></textarea></label><p class="muted">Save a reusable version to your library. Choose “Use version” in Materials to select it for this application.</p>${submit("Save version")}</form>`,
+    `<form class="form" data-form="upload" data-sent-for="${e(sentFor)}"><label>Version name<input name="label" required maxlength="120" placeholder="e.g. Product résumé · v2"></label><label>PDF or DOCX <span class="muted">Up to 8 MB</span><input type="file" name="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><label>Résumé text<textarea name="content" maxlength="24000" rows="6" placeholder="Paste your résumé or its key project descriptions"></textarea></label><p class="muted">${sentFor ? "Save this version, then confirm it for the application." : 'Save a reusable version to your library. Choose "Use version" in Materials to select it for this application.'}</p>${submit("Save version")}</form>`,
   );
+}
+async function openSentResume(app, stillCurrent, selected = null) {
+  if (!stillCurrent()) return;
+  if (app.packet?.resume) {
+    openModal("Résumé sent", sentDocument(app));
+    return;
+  }
+  if (!app.submitted) {
+    notify("This application has not been submitted.");
+    return;
+  }
+  const results = await findVersions();
+  if (!stillCurrent()) return;
+  openModal("Record résumé sent", recordSentForm(app, results, selected));
+  mountSentSearch(modal.querySelector("form"), showError);
 }
 async function attachRoleFile(zone, files) {
   const section = zone.closest("[data-files-for]");
@@ -652,7 +668,7 @@ async function act(target) {
       filters.applications.stage = target.dataset.stage;
       filters.applications.page = 1;
       rememberList(view);
-      await render({ focusControl: target.id });
+      await render({ focusControl: "list-filters-trigger" });
       return;
     case "clear":
       filters[view] = listFilter(view);
@@ -718,20 +734,19 @@ async function act(target) {
       );
       return;
     }
+    case "record-sent-version":
     case "submitted-resume": {
-      const v = active.packet.resume;
-      openModal(
-        "Submitted résumé",
-        documentView(
-          { ...v, content: v.content || active.resumeTranscript || "" },
-          {
-            locked: true,
-            transcribedLater: !!(!v.content && active.resumeTranscript),
-          },
-        ),
-      );
+      const app = id ? await api("applications/" + encodeURIComponent(id)) : active;
+      await openSentResume(app, () => target.isConnected &&
+        (!id || (modalOpener === target && route().view === view)));
       return;
     }
+    case "add-sent-version":
+      uploadModal(id);
+      return;
+    case "download-sent-text":
+      downloadSentText(modal);
+      return;
     case "resolve-note": {
       const current = await api(
         "applications/" + encodeURIComponent(active.id),
@@ -1076,7 +1091,13 @@ async function submitted(form) {
     }
     case "upload": {
       const origin = route();
-      await api("resumes", { method: "POST", data: fd });
+      const saved = await api("resumes", { method: "POST", data: fd });
+      if (form.dataset.sentFor) {
+        if (!form.isConnected || !modal.open) return;
+        const app = await api("applications/" + encodeURIComponent(form.dataset.sentFor));
+        await openSentResume(app, () => form.isConnected && modal.open, saved);
+        return;
+      }
       Object.assign(origin.view === "resumes" ? libraryFilter : versionFilter, {
         q: "",
         page: 1,
@@ -1084,6 +1105,17 @@ async function submitted(form) {
       modal.close();
       notify("Version saved to the résumé library");
       await render();
+      return;
+    }
+    case "record-sent-version": {
+      const appId = form.dataset.id;
+      await api("applications/" + encodeURIComponent(appId) + "/lock", {
+        method: "POST",
+        data: { confirm: true, resumeId: data.resumeId, revision: Number(form.dataset.revision) },
+      });
+      if (modal.contains(form)) modal.close();
+      await render({ focusControl: "sent-version-" + appId });
+      notify("Submitted résumé recorded");
       return;
     }
     case "angle":
@@ -1296,13 +1328,14 @@ document.addEventListener("change", (ev) => {
     attachRoleFile(el.closest(".pdf-drop"), Array.from(el.files));
     return;
   }
-  if (el.id === "sort" || el.id === "due") {
+  if (el.id === "sort" || el.id === "due" || el.id === "sent-filter") {
     const f = filters[view];
     if (el.id === "sort") f.sort = el.value;
-    else f.due = el.checked;
+    else if (el.id === "due") f.due = el.checked;
+    else f.sent = el.value;
     f.page = 1;
     rememberList(view);
-    render({ focusControl: el.id });
+    render({ focusControl: el.id === "sort" ? el.id : "list-filters-trigger" });
   }
   if (el.id === "library-kind") {
     Object.assign(libraryFilter, { kind: el.value, q: "", page: 1 });

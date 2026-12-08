@@ -103,59 +103,77 @@ function stageControl(app) {
   return `<button type="button" class="stage-edit" id="edit-stage-${e(app.id)}" data-act="change-stage" ${idAttr(app.id)} aria-haspopup="dialog" aria-label="${e(label)}: update hiring stage for ${e(app.company)}, ${e(app.role)} (#${e(app.code)})">${badge(app)}</button>`;
 }
 
+function applicationFilters(result, filter) {
+  const activeCount = Number(filter.stage !== "all") + Number(filter.due) + Number(Boolean(filter.sent));
+  const all = Object.values(result.counts).reduce((sum, count) => sum + count, 0);
+  const stageButtons = Object.entries({ all: "All stages", ...stages }).map(([key, label]) =>
+    `<button type="button" id="stage-${key}" class="tab ${filter.stage === key ? "selected" : ""}" data-act="filter-stage" data-stage="${key}" aria-pressed="${filter.stage === key}">${e(label)} <small>${key === "all" ? all : result.counts[key] || 0}</small></button>`,
+  ).join("");
+  return `<details class="list-filters"><summary class="btn" id="list-filters-trigger">${icon("filter")}Filters${activeCount ? `<span class="filter-count" aria-label="${activeCount} active">${activeCount}</span>` : ""}</summary>
+    <div class="filter-options"><fieldset><legend>Hiring stage</legend><div class="filter-stages">${stageButtons}</div></fieldset>
+    <label class="field-label">Résumé sent<select id="sent-filter">${options({ "": "All applications", recorded: "Version recorded", missing: "Submitted without a version" }, filter.sent || "")}</select></label>
+    <label class="check"><input id="due" type="checkbox" ${filter.due ? "checked" : ""}>Scheduled in the next 4 days</label></div></details>`;
+}
+
+function applicationToolbar(result, filter, recall) {
+  return `<div class="toolbar ${recall ? "" : "applications-tools"}"><label class="search">${icon("recall")}<input id="workspace-search" maxlength="180" type="search" aria-label="Search company, role or ID" value="${e(filter.q)}" placeholder="Search company, role or ID"></label>
+    ${recall ? "" : applicationFilters(result, filter)}
+    <select id="sort" aria-label="Sort applications">${options({ updated: "Recently updated", company: "Company A-Z", applied: "Date submitted", next: "Next scheduled" }, filter.sort)}</select></div>`;
+}
+
+function upcomingEvents(events = []) {
+  const today = new Date().toDateString();
+  const cards = events.map(event => {
+    const start = new Date(Number(event.starts));
+    const day = start.toLocaleDateString(undefined, { weekday: "short" });
+    const when = start.toDateString() === today ? "Today" : start.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    return `<a class="upcoming-card ${event.kind === "prep" ? "prep" : "interview"}" href="#application/${e(event.application_id)}">
+      <span class="upcoming-date" aria-hidden="true"><span>${e(day)}</span><b>${start.getDate()}</b></span>
+      <span class="upcoming-copy"><time datetime="${start.toISOString()}">${e(when)} · ${e(formatTime(event.starts))}</time><strong>${e(event.title)}</strong><span>${e(event.company)} · ${e(event.role)}</span></span></a>`;
+  }).join("");
+  return `<section class="applications-upcoming" aria-labelledby="upcoming-heading"><div class="section-head"><h2 id="upcoming-heading">Upcoming</h2><a class="calendar-shortcut" href="#calendar">${icon("calendar")}Prep calendar</a></div>
+    ${cards ? `<div class="upcoming-cards">${cards}</div>` : '<p class="muted agenda-empty">No upcoming interviews or prep sessions.</p>'}</section>`;
+}
+
+function sentVersion(app) {
+  if (!app.submitted) return '<span class="muted">Not sent</span>';
+  const hasVersion = Boolean(app.version);
+  const label = hasVersion ? `View résumé sent to ${app.company}: ${app.version}` : `Record résumé version sent to ${app.company}`;
+  return `<button type="button" class="sent-version ${hasVersion ? "" : "version-missing"}" id="sent-version-${e(app.id)}" data-act="${hasVersion ? "submitted-resume" : "record-sent-version"}" ${idAttr(app.id)} aria-label="${e(label)}">${icon(hasVersion ? "resumes" : "plus")}<span>${e(hasVersion ? app.version : "Record version")}</span></button>`;
+}
+
+function applicationTable(items) {
+  const rows = items.map(a => `<tr data-route="application/${e(a.id)}">
+    <td><a class="company-cell" href="#application/${e(a.id)}" aria-label="${e(a.company)}, ${e(a.role)}"><span class="company-mark" aria-hidden="true">${e(Array.from(a.company)[0])}</span><strong>${e(a.company)}</strong></a></td>
+    <td class="role-cell">${e(a.role)}</td><td class="stage-cell">${stageControl(a)}</td>
+    <td class="sent-cell"><span class="mobile-sent-label" aria-hidden="true">Résumé sent</span>${sentVersion(a)}</td></tr>`).join("");
+  return `<div class="table-wrap applications-ledger"><table role="table" aria-label="All applications"><thead><tr><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Stage</th><th scope="col">Résumé sent</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 export function applications(result, filter, recall = false) {
-  const total = Object.values(result.counts).reduce((x, n) => x + n, 0);
-  const title = recall ? "Quick Recall" : "Applications";
-  const filtered = Boolean(filter.q || filter.stage !== "all" || filter.due);
-  const actions =
-    link(intakeLabels.save, "capture", "primary", "plus") +
-    link(intakeLabels.log, "log-applied");
+  const filtered = Boolean(filter.q || filter.stage !== "all" || filter.due || filter.sent);
+  const actions = link(intakeLabels.save, "capture", "primary", "plus") + link(intakeLabels.log, "log-applied");
   if (!recall && !filtered && !result.items.length) {
-    return heading(title) + empty(
-      "Start your application list",
-      "Keep each posting together with its résumé and notes.",
-      actions,
-    );
+    return heading("Applications") + empty("Start your application list", "Keep each posting together with its résumé and notes.", actions);
   }
-  const html = heading(
-    title,
-    recall
-      ? "Find the original file while the recruiter is on the line."
+  const toolbar = applicationToolbar(result, filter, recall);
+  if (recall) {
+    const content = result.items.length
+      ? `<div class="results">${result.items.map((a) => `<a class="result" href="#${a.version ? "record" : "application"}/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.role)}</strong><p>${e(a.company)} · #${e(a.code)}</p></div><div class="result-end"><b>${e(a.version || "Résumé pending")}</b><p>Submitted ${formatDay(a.submitted)}</p></div></a>`).join("")}</div>${pager(result)}`
       : filtered
-        ? `${result.total} matching application${result.total === 1 ? "" : "s"}`
-        : `${total} application${total === 1 ? "" : "s"} in your workspace`,
-    recall ? "" : actions,
-  );
-  let controls = recall
-    ? ""
-    : `<div class="stage-tabs" aria-label="Hiring stages">${Object.entries({
-        all: "All applications",
-        ...stages,
-      })
-        .map(
-          ([s, l]) =>
-            `<button id="stage-${s}" class="tab ${filter.stage === s ? "selected" : ""}" data-act="filter-stage" data-stage="${s}" aria-pressed="${filter.stage === s}">${e(l)} <small>${s === "all" ? total : result.counts[s] || 0}</small></button>`,
-        )
-        .join("")}</div>`;
-  controls += `<div class="toolbar"><label class="search">${icon("recall")}<input id="workspace-search" maxlength="180" type="search" aria-label="Search company, role or ID" value="${e(filter.q)}" placeholder="Search company, role or application ID"></label>${recall ? "" : `<label class="check"><input id="due" type="checkbox" ${filter.due ? "checked" : ""}>Next 4 days</label>`}<select id="sort" aria-label="Sort applications">${options({ updated: "Recently updated", company: "Company A–Z", applied: "Date submitted", next: "Next scheduled" }, filter.sort)}</select></div>`;
-  if (!result.items.length) {
-    return (
-      html +
-      controls +
-      empty(
-        filtered ? "No matching applications" : "No submitted records yet",
-        filtered ? "Try another company, role or stage." : "Confirm a submission to make its original files available here.",
-        filtered
-          ? button("Clear filters", "clear")
-          : link("Open Applications", "applications", "primary"),
-        recall ? "recall" : "workspace",
-      )
-    );
+        ? empty("No matching applications", "Try another company, role or stage.", button("Clear filters", "clear"), "recall")
+        : empty("No submitted records yet", "Confirm a submission to make its original files available here.", link("Open Applications", "applications", "primary"), "recall");
+    return heading("Quick Recall", "Find the original file while the recruiter is on the line.") + toolbar + content;
   }
-  const body = recall
-    ? `<div class="results">${result.items.map((a) => `<a class="result" href="#${a.version ? "record" : "application"}/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.role)}</strong><p>${e(a.company)} · #${e(a.code)}</p></div><div class="result-end"><b>${e(a.version || "Résumé pending")}</b><p>Submitted ${formatDay(a.submitted)}</p></div></a>`).join("")}</div>`
-    : `<div class="table-wrap application-table"><table role="table" aria-label="Applications"><thead><tr><th>Company / role</th><th>Stage</th><th>Submitted résumé</th><th>Next action</th><th>Updated</th></tr></thead><tbody>${result.items.map((a) => `<tr data-route="application/${e(a.id)}"><td><a class="company-cell" href="#application/${e(a.id)}"><span class="company-mark">${e(a.company[0])}</span><div><strong>${e(a.company)}</strong><small>${e(a.role)}</small></div></a></td><td>${stageControl(a)}</td><td class="file-cell">${e(a.version || (a.submitted ? "Résumé pending" : "—"))}<small>#${e(a.code)}</small></td><td class="next-action"><span class="mobile-next-label" aria-hidden="true">Next</span>${e(a.next_title || { draft: "Prepare materials", submitted: "Await response", screening: "Await screening update", interviewing: "Await next round", decision: "Await decision", result: "View outcome" }[a.stage])}${a.next_starts ? "<small>" + formatDay(a.next_starts) + " · " + formatTime(a.next_starts) + "</small>" : ""}</td><td>${formatDay(a.updated)}</td></tr>`).join("")}</tbody></table></div>`;
-  return html + controls + body + pager(result);
+  const count = filtered ? "" : `<span class="overview-count">${result.total} ${result.total === 1 ? "role" : "roles"}</span>`;
+  const filterLabels = [filter.stage !== "all" && stages[filter.stage], filter.due && "Next 4 days", filter.sent === "missing" && "Version missing", filter.sent === "recorded" && "Version recorded"].filter(Boolean);
+  const summary = filtered ? `<div class="list-summary" role="status">${result.total} ${result.total === 1 ? "match" : "matches"}${filterLabels.length ? ` · ${e(filterLabels.join(" · "))}` : ""}</div>` : "";
+  const list = result.items.length
+    ? applicationTable(result.items) + (result.pages > 1 ? pager(result) : "")
+    : empty("No matching applications", "Try another company, role or filter.", button("Clear filters", "clear"));
+  return `<header class="page-head overview-heading"><div><h1>Applications</h1>${count}</div><div class="actions">${actions}</div></header>
+    ${upcomingEvents(result.upcoming)}
+    <section class="application-list" aria-labelledby="applications-heading"><h2 id="applications-heading">All applications</h2>${toolbar}${summary}${list}</section>`;
 }
 export function library(versions, data, query, kind = "resume") {
   return (

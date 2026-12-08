@@ -71,6 +71,7 @@ test("application list filters round-trip in a shareable URL", () => {
     stage: "screening",
     sort: "company",
     due: true,
+    sent: "missing",
     page: 3,
   };
   const hash = listHash("applications", state);
@@ -80,9 +81,28 @@ test("application list filters round-trip in a shareable URL", () => {
     "#applications",
   );
   assert.deepEqual(
-    listFilter("recall", "stage=screening&due=1&page=bad"),
+    listFilter("recall", "stage=screening&due=1&sent=missing&page=bad"),
     listFilter("recall"),
   );
+});
+
+test("Applications offers a document action appropriate to each submission", () => {
+  const base = { company: "Studio", role: "Designer", stage: "submitted", submitted: "2026-11-20" };
+  const result = {
+    items: [
+      { ...base, id: "sent", code: "ONE", version: "Design v3" },
+      { ...base, id: "missing", code: "TWO", version: null },
+      { ...base, id: "draft", code: "THREE", submitted: null, stage: "draft", version: null },
+    ],
+    counts: { submitted: 2, draft: 1 }, total: 3, limit: 10, page: 1, pages: 1,
+  };
+  const html = applications(result, listFilter("applications"));
+  const row = id => html.match(new RegExp('<tr[^>]*data-route="application/' + id + '"[^>]*>([\\s\\S]*?)</tr>'))?.[1] || "";
+  assert.match(row("sent"), /data-act="submitted-resume"/);
+  assert.match(row("sent"), /Design v3/);
+  assert.match(row("missing"), /data-act="record-sent-version"/);
+  assert.match(row("draft"), /Not sent/);
+  assert.doesNotMatch(row("draft"), /data-act="(?:submitted-resume|record-sent-version)"/);
 });
 
 test("stage counts follow search; active selection excludes closed jobs before pagination", async (t) => {

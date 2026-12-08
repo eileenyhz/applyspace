@@ -2,6 +2,8 @@
 
 The [component library](https://eileenyhz.github.io/applyspace-fp2/components.html) defines the paper-and-ink palette. The team’s [Continuity prototype](https://www.figma.com/design/voc9ZipphFTPIiZNM5AyG3/Team8_IDSN523_Final-Project?node-id=119-3208) defines the application's layout and interactions.
 
+The Applications overview uses the C1 layout selected after testing. The next two calendar events appear above the list. Each row shows company, role, hiring stage and the résumé sent. A submitted record with a missing version offers **Record version**. A draft shows **Not sent**.
+
 | Token | Value | Use |
 | --- | --- | --- |
 | Paper | `#F5F3EF` | Workspace background, primary button text and focus rings on dark archive cards |
