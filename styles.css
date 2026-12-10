@@ -1610,6 +1610,27 @@ dialog header {
 .role-file-group > .check {
   margin-top: 0.65rem;
 }
+.saved-draft-resume h3 {
+  margin: 0.25rem 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+.draft-angle {
+  margin-top: 0.75rem;
+}
+.draft-resume-options {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.draft-resume-options summary {
+  width: fit-content;
+}
+.draft-resume-options[open] summary {
+  margin-bottom: 0.75rem;
+}
+.draft-library-choice {
+  margin-top: 0.75rem;
+}
 .role-files[aria-busy] .pdf-drop {
   cursor: progress;
 }

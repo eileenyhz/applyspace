@@ -5,7 +5,7 @@ import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ZipWriter, Uint8ArrayWriter, TextReader } from "@zip.js/zip.js/index-native.js";
 import { readDocx, docxMime } from "../shared/docx.js";
-import { recallRecord } from "../src/record.js";
+import { overview, recallRecord } from "../src/record.js";
 import { renderInterviewPack } from "../src/pack-pdf.js";
 import { PDFDocument } from "pdf-lib";
 import { handleApi } from "../server/api.js";
@@ -117,6 +117,34 @@ function setup(t) {
     },
   };
 }
+
+test("reopening a draft shows its library-only résumé and continues from its saved note", async (t) => {
+  const s = setup(t);
+  const app = await s.record();
+  const version = await s.version("Product & research v3");
+  const note = "I chose the version with the interview research project.";
+  const path = "applications/" + app.id;
+  const { data: empty } = await s.call(path);
+  assert.deepEqual(empty.files, []);
+  const emptyPage = overview(empty);
+  assert.equal(emptyPage.match(/data-role-file="resume"/g)?.length, 1);
+  assert.ok(emptyPage.includes(`href="#materials/${app.id}?pick=library"`));
+  assert.doesNotMatch(emptyPage, /Saved to this draft|Choose materials|>Choose résumé</);
+  const write = await s.call(path + "/draft", "POST", {
+    revision: app.revision, resumeId: version.id, note,
+  });
+  assert.equal(write.status, 200);
+  s.restart();
+  const { data: saved } = await s.call(path);
+  assert.deepEqual(saved.files, []);
+  assert.equal(saved.draftResumeLabel, version.label);
+  const page = overview(saved);
+  assert.match(page, /Product &amp; research v3/);
+  assert.match(page, /Saved to this draft/);
+  assert.ok(page.includes(note));
+  assert.equal(page.split(`href="#review/${app.id}"`).length - 1, 1);
+  assert.ok(!page.includes(`href="#angle/${app.id}"`));
+});
 
 test("a submitted role can record its missing résumé once without rewriting the application history", async (t) => {
   const s = setup(t);

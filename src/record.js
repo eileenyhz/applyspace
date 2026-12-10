@@ -117,7 +117,18 @@ function roleFileRow(a, file) {
     <div class="actions">${button("Preview", "resume", "quiet", idAttr(file.id))}${canSelect ? button("Use in draft", "choose-resume", "quiet", idAttr(file.id)) : ""}${button("Remove", "unlink-file", "quiet", idAttr(file.id))}</div></li>`;
 }
 
-function roleFilePanel(a, kind) {
+function savedDraftResume(a, files, note) {
+  const file = files.find((item) => item.id === a.draft_resume);
+  const label = a.draftResumeLabel || file?.label || file?.filename || "Selected résumé";
+  const nextRoute = note ? "review/" : "angle/";
+  return `<div class="saved-draft-resume"><span class="eyebrow">Saved to this draft</span>
+    <h3>${e(label)}</h3>
+    <div class="actions"><a id="draft-resume-next" class="btn primary" href="#${nextRoute}${e(a.id)}">${note ? "Review application" : "Continue to your angle"}</a>
+    ${button("Preview résumé", "resume", "quiet", idAttr(a.draft_resume))}</div>
+    ${note ? '<details class="draft-angle"><summary>Your angle</summary><p class="source-text">' + e(note) + "</p></details>" : ""}</div>`;
+}
+
+function roleFilePanel(a, kind, draftOverview = false) {
   const support = kind === "support";
   const title = support ? "Supporting documents" : "Résumé";
   const picker = support ? "Choose supporting files" : "Choose résumé file";
@@ -128,42 +139,77 @@ function roleFilePanel(a, kind) {
   const hint = !support && a.packet
     ? '<p class="muted">Uploading a new version keeps the submitted résumé on file.</p>'
     : "";
-  return `<section class="panel role-file-group" data-file-kind="${kind}" aria-labelledby="role-files-${kind}">
-    <h2 id="role-files-${kind}">${title}</h2>${hint}
-    <label class="pdf-drop">${icon("upload")}<span><strong>${support ? "Attach supporting files to this role" : "Attach a résumé to this role"}</strong><small>${support ? "PDF or DOCX · 8 MB each" : "PDF or DOCX · Up to 8 MB"}</small></span>
+  const dropLabel = support ? "Attach supporting files to this role"
+    : draftOverview && a.draft_resume ? "Attach another résumé" : "Attach a résumé to this role";
+  const drop = `<label class="pdf-drop">${icon("upload")}<span><strong>${dropLabel}</strong><small>${support ? "PDF or DOCX · 8 MB each" : "PDF or DOCX · Up to 8 MB"}</small></span>
     <span class="btn">${picker}</span><input id="role-upload-${kind}" class="drop-input" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${support ? "multiple " : ""}aria-label="${picker}" data-role-file="${kind}"></label>
-    ${selection}<p role="status" aria-live="polite" class="file-progress"></p>
-    ${files.length ? '<ul class="role-file-list">' + files.map((file) => roleFileRow(a, file)).join("") + "</ul>" : ""}
-    </section>`;
+    ${selection}<p role="status" aria-live="polite" class="file-progress"></p>`;
+  const list = files.length ? '<ul class="role-file-list">' + files.map((file) => roleFileRow(a, file)).join("") + "</ul>" : "";
+  let content = drop + list;
+  if (draftOverview) {
+    const library = link("Choose from résumé library", "materials/" + a.id + "?pick=library", "", "resumes");
+    const options = drop + '<div class="draft-library-choice">' + library + "</div>" + list;
+    const note = a.draft_note?.trim() || "";
+    content = a.draft_resume
+      ? savedDraftResume(a, files, note) + '<details class="draft-resume-options"><summary id="draft-resume-options">Manage résumé files</summary>' + options + "</details>"
+      : options + (note ? '<p class="source-text">' + e(note) + "</p>" : "");
+  }
+  return `<section class="panel role-file-group" data-file-kind="${kind}" aria-labelledby="role-files-${kind}">
+    <h2 id="role-files-${kind}">${title}</h2>${hint}${content}</section>`;
 }
 
-function roleFiles(a) {
-  return `<div class="stack role-files" data-files-for="${e(a.id)}">${roleFilePanel(a, "resume")}${roleFilePanel(a, "support")}</div>`;
+function roleFiles(a, draftOverview = false) {
+  return `<div class="stack role-files" data-files-for="${e(a.id)}">${roleFilePanel(a, "resume", draftOverview)}${roleFilePanel(a, "support")}</div>`;
 }
 
 export function overview(a) {
-  const packAction = a.submitted || a.packet ? interviewPackButton(a.id) : "";
+  const draft = !a.submitted && !a.packet;
+  const packAction = draft ? "" : interviewPackButton(a.id);
   const recorded = Boolean(a.packet?.resume);
-  const recordAction = recorded
-    ? link("Quick Recall", "record/" + a.id, "", "recall")
-    : a.submitted && (a.packet || !a.draft_resume) ? button("Record résumé sent", "record-sent-version", "", idAttr(a.id))
-    : link(
-        a.submitted ? confirmResumeSentLabel : "Choose materials",
-        "materials/" + a.id,
-        packAction ? "" : "primary",
-        "resumes",
-      );
+  let recordAction = "";
+  if (recorded) recordAction = link("Quick Recall", "record/" + a.id, "", "recall");
+  else if (!draft) {
+    recordAction = a.packet || !a.draft_resume
+      ? button("Record résumé sent", "record-sent-version", "", idAttr(a.id))
+      : link(confirmResumeSentLabel, "materials/" + a.id, "", "resumes");
+  }
+  const submissionPanel = draft ? "" : `<section class="panel ${a.packet ? "archive" : "draft"}">
+    <span class="eyebrow">${recorded ? "Confirmed submission" : "Submission logged · résumé pending"}</span>
+    <h2>${e(a.packet?.resume?.label || "Submitted résumé unconfirmed")}</h2>
+    <p>${e(a.packet?.note || a.draft_note || "No application note saved.")}</p>
+    <div class="actions">${recorded ? link("Open submission", "record/" + a.id) : button("Record version", "record-sent-version", "", idAttr(a.id))}</div>
+    </section>`;
   return (
     back("applications", "Applications") +
     heading(a.role, a.company + " · #" + a.code, packAction + recordAction) +
     `<div class="split"><div class="stack"><section class="panel"><div class="panel-title"><h2>Application file</h2>${badge(a)}</div><dl class="facts"><div><dt>Captured</dt><dd>${formatDay(a.created)}</dd></div><div><dt>Work arrangement</dt><dd>${e(a.work_mode)}</dd></div>${a.location ? "<div><dt>Location</dt><dd>" + e(a.location) + "</dd></div>" : ""}${a.submitted ? "<div><dt>Submitted</dt><dd>" + formatDay(a.submitted) + "</dd></div>" : ""}</dl><div class="actions">${a.posting ? (a.packet && !a.packet.posting ? button("View added posting", "read-supplemental") : button("View posting", "current-posting")) : button("Add saved posting", "supplement-posting")}${a.packet ? link("Edit working draft", "materials/" + a.id) : ""}</div></section>
- ${roleFiles(a)}<section class="panel"><div class="panel-title"><h2>Interview rounds & prep</h2>${a.submitted && a.stage !== "result" ? button("Add round", "add-interview") + (!a.packet ? button("Schedule prep", "add-prep") : "") : ""}</div>${eventList(a)}</section></div>
- <aside class="stack"><section class="panel ${a.packet ? "archive" : "draft"}"><span class="eyebrow">${recorded ? "Confirmed submission" : a.submitted ? "Submission logged · résumé pending" : "Working draft"}</span><h2>${e(a.packet?.resume?.label || (a.submitted ? "Submitted résumé unconfirmed" : "Application materials"))}</h2><p>${e(a.packet?.note || a.draft_note || "No application note saved.")}</p><div class="actions">${recorded ? link("Open submission", "record/" + a.id) : a.submitted ? button("Record version", "record-sent-version", "", idAttr(a.id)) : link("Choose résumé", "materials/" + a.id)}</div></section>
+ ${roleFiles(a, draft)}<section class="panel"><div class="panel-title"><h2>Interview rounds & prep</h2>${a.submitted && a.stage !== "result" ? button("Add round", "add-interview") + (!a.packet ? button("Schedule prep", "add-prep") : "") : ""}</div>${eventList(a)}</section></div>
+ <aside class="stack">${submissionPanel}
  <div class="panel"><h2>Manage application</h2><div class="actions">${button("Edit application details", "edit-application")}${a.submitted ? button("Update stage", "change-stage") : ""}${button("Delete application", "delete-app", "quiet danger", idAttr(a.id), "trash")}</div></div></aside></div>`
   );
 }
-export function materials(a, versions, data = null, query = "") {
+function versionCard(v, selectedId, canDrag) {
+  const chosen = v.id === selectedId;
+  const kind = v.filename ? (v.format === "docx" ? "DOCX" : "PDF") : "Text";
+  return `<article class="version panel ${chosen ? "chosen" : ""}" ${canDrag ? 'draggable="true" data-drag-version="' + e(v.id) + '"' : ""}>
+    <div class="version-top"><span class="eyebrow">${kind} version</span>${icon("resumes")}</div>
+    <h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p>
+    <div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(chosen ? "Selected" : "Use version", "choose-resume", chosen ? "soft" : "", idAttr(v.id))}</div></article>`;
+}
+
+export function materials(a, versions, data = null, query = "", pickLibrary = false) {
+  const libraryOnly = pickLibrary && !a.packet && !a.submitted;
   const selected = versions.find((v) => v.id === a.draft_resume);
+  const cards = versions.length
+    ? '<div class="version-grid compact">' + versions.map((v) => versionCard(v, a.draft_resume, !libraryOnly)).join("") + "</div>"
+    : query ? empty("No matching versions", "Try another version name.", "", "resumes")
+    : libraryOnly ? empty("Your résumé library is empty", "You can upload a file from the application.", "", "resumes")
+    : empty("Choose a résumé to send", "Add a PDF, DOCX or text version to your library.", "", "resumes");
+  if (libraryOnly) {
+    return back("application/" + a.id, "Application file") +
+      heading("Choose from résumé library", a.company + " · " + a.role) +
+      versionTools(data, query) + cards;
+  }
   let selectionHint = "Select a version or drop it here.";
   if (selected) {
     selectionHint = a.packet
@@ -173,7 +219,7 @@ export function materials(a, versions, data = null, query = "") {
   return (
     fileHeader(a, "Application materials", 1) +
     versionTools(data, query) +
-    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button(addToResumeLibraryLabel, "upload")}</div>${versions.length ? `<div class="version-grid compact">${versions.map((v) => `<article class="version panel ${selected?.id === v.id ? "chosen" : ""}" draggable="true" data-drag-version="${e(v.id)}"><div class="version-top"><span class="eyebrow">${v.filename ? (v.format === "docx" ? "DOCX" : "PDF") : "Text"} version</span>${icon("resumes")}</div><h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p><div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(selected?.id === v.id ? "Selected" : "Use version", "choose-resume", selected?.id === v.id ? "soft" : "", idAttr(v.id))}</div></article>`).join("")}</div>` : empty(query ? "No matching versions" : "Choose a résumé to send", query ? "Try another version name." : "Add a PDF, DOCX or text version to your library.", "", "resumes")}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${selectionHint}</p><div class="actions">${data?.total > 1 || query || versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
+    `<div class="split"><section><div class="section-head"><h2>Résumé library</h2>${button(addToResumeLibraryLabel, "upload")}</div>${cards}</section><div class="stack"><aside class="panel draft" id="drop-resume"><span class="eyebrow">Application folder · #${e(a.code)}</span><h2>${e(selected?.label || "Choose a version")}</h2><p class="muted">${selectionHint}</p><div class="actions">${data?.total > 1 || query || versions.length > 1 ? link("Compare versions", "compare/" + a.id) : ""}${selected ? link("Continue to your angle", "angle/" + a.id, "primary") : ""}</div></aside>${roleFiles(a)}</div></div>`
   );
 }
 

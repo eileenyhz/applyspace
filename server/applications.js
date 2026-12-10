@@ -241,8 +241,11 @@ export async function listApps(ctx, p) {
   });
 }
 export async function details(ctx, id) {
-  const [app, events, points, files, invitations] = await Promise.all([
-    getApp(ctx, id),
+  const [row, events, points, files, invitations] = await Promise.all([
+    first(ctx, `SELECT a.*, r.label AS draftResumeLabel
+      FROM applications a LEFT JOIN resume_versions r
+        ON r.owner=a.owner AND r.id=a.draft_resume
+      WHERE a.owner=? AND a.id=?`, ctx.owner, id),
     rows(
       ctx,
       "SELECT id,kind,title,starts,ends,status,contact,note,final_round FROM events WHERE owner=? AND application_id=? ORDER BY starts",
@@ -258,6 +261,7 @@ export async function details(ctx, id) {
     listRoleFiles(ctx, id),
     listRoleInvites(ctx, id),
   ]);
+  const app = plainPacket(row);
   return json({
     ...app,
     events,
