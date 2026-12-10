@@ -324,14 +324,16 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
         needsVersions ? api("resumes", { params: versionFilter }) : null,
       ]);
       if (ticket !== sequence) return;
-      if (v && a.draft_resume && !v.items.some((r) => r.id === a.draft_resume))
+      const pickLibrary = view === "materials" && !a.submitted && !a.packet &&
+        new URLSearchParams(query).get("pick") === "library";
+      if (v && !pickLibrary && a.draft_resume && !v.items.some((r) => r.id === a.draft_resume))
         v.items.push(await api("resumes/" + a.draft_resume));
       if (ticket !== sequence) return;
       active = a;
       if (v) versions = v.items;
       const views = {
         application: () => overview(a),
-        materials: () => materials(a, versions, v, versionFilter.q),
+        materials: () => materials(a, versions, v, versionFilter.q, pickLibrary),
         angle: () => angle(a, versions),
         compare: () => documentCompare(a, versions),
         review: () => review(a, versions),
@@ -397,10 +399,12 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
   }
 }
 async function saveDraft(resumeId, note) {
-  active = await api("applications/" + active.id + "/draft", {
+  const app = active;
+  const saved = await api("applications/" + encodeURIComponent(app.id) + "/draft", {
     method: "POST",
-    data: { resumeId, note, revision: active.revision },
+    data: { resumeId, note, revision: app.revision },
   });
+  if (active?.id === app.id) active = { ...active, ...saved };
 }
 function flushAngle(form) {
   return persistAngle(
@@ -489,8 +493,16 @@ async function attachRoleFile(zone, files) {
   }
   if (!section.isConnected || route().id !== app.id) return;
   if (attached) {
-    await render({ focusControl: "role-upload-" + kind });
-    notify(attached === 1 ? files[0].name + " attached" : attached + " documents attached");
+    const draftOverview = route().view === "application" && kind === "resume" && !app.submitted && !app.packet;
+    let focusControl = "role-upload-" + kind;
+    if (draftOverview && selectDraft) focusControl = "draft-resume-next";
+    else if (draftOverview && app.draft_resume) focusControl = "draft-resume-options";
+    await render({ focusControl });
+    if (focusControl === "draft-resume-options")
+      document.getElementById(focusControl)?.closest("details")?.setAttribute("open", "");
+    const message = selectDraft ? "Résumé saved to this draft"
+      : attached === 1 ? files[0].name + " attached" : attached + " documents attached";
+    notify(message);
   }
   if (failure && route().id === app.id) {
     const host = root.querySelector('[data-file-kind="' + kind + '"]');
@@ -795,12 +807,21 @@ async function act(target) {
       await render();
       return;
     case "choose-resume":
-    case "compare-use":
+    case "compare-use": {
+      const origin = location.hash;
+      const selectingForDraft = view === "materials" && !active.packet && !active.submitted &&
+        new URLSearchParams(route().query).get("pick") === "library";
       await saveDraft(id, active.draft_note);
-      notify("Version selected");
-      if (name === "compare-use") go("angle/" + active.id);
+      if (location.hash !== origin) return;
+      notify(selectingForDraft || (view === "application" && !active.submitted) ? "Résumé saved to this draft" : "Version selected");
+      if (selectingForDraft) {
+        history.replaceState(history.state, "", "#application/" + encodeURIComponent(active.id));
+        await render({ focusControl: "draft-resume-next" });
+      } else if (name === "compare-use") go("angle/" + active.id);
+      else if (view === "application" && !active.submitted) await render({ focusControl: "draft-resume-next" });
       else await render();
       return;
+    }
     case "current-posting":
     case "posting": {
       const p = name === "current-posting" ? active : active.packet || active;
