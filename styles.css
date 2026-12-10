@@ -901,6 +901,38 @@ hr {
   display: grid;
   gap: 0.6rem;
 }
+.version-usage {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.version-usage ul {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.version-usage a {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.version-usage .btn {
+  margin-top: 0.45rem;
+}
+.version-protected {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.version-protected .ico {
+  width: 1rem;
+  height: 1rem;
+}
 .file-name {
   font-size: 0.875rem;
   overflow-wrap: anywhere;

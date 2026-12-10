@@ -273,6 +273,8 @@ export async function details(ctx, id) {
 }
 export async function saveDraft(ctx, id, data) {
   const app = await getApp(ctx, id);
+  const reviewDate = data.reviewDate === undefined ? app.draft_review_date
+    : data.reviewDate === "" ? "" : appliedDate(data.reviewDate);
   const resumeId = field(data.resumeId, "résumé version", 80) || null;
   if (
     resumeId &&
@@ -287,12 +289,13 @@ export async function saveDraft(ctx, id, data) {
   requireChange(
     await run(
       ctx,
-      `UPDATE applications SET draft_resume=?,draft_note=?,updated=?,revision=revision+1
+      `UPDATE applications SET draft_resume=?,draft_note=?,draft_review_date=?,updated=?,revision=revision+1
     WHERE owner=? AND id=? AND revision=?
       AND (? IS NULL OR EXISTS (SELECT 1 FROM resume_versions AS r
         WHERE r.owner=applications.owner AND r.id=? AND r.kind='resume'))`,
       resumeId,
       field(data.note, "your angle", 3500),
+      reviewDate,
       timestamp(),
       ctx.owner,
       app.id,

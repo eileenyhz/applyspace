@@ -11,6 +11,7 @@ import {
   bindWorkspace,
   intakeLabels,
   addToResumeLibraryLabel,
+  versionUsage,
   downloadCalendar,
   HttpError,
   e,
@@ -398,11 +399,11 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
     );
   }
 }
-async function saveDraft(resumeId, note) {
+async function saveDraft(resumeId, note, reviewDate) {
   const app = active;
   const saved = await api("applications/" + encodeURIComponent(app.id) + "/draft", {
     method: "POST",
-    data: { resumeId, note, revision: app.revision },
+    data: { resumeId, note, reviewDate, revision: app.revision },
   });
   if (active?.id === app.id) active = { ...active, ...saved };
 }
@@ -738,6 +739,12 @@ async function act(target) {
       modal.close();
       await render();
       return;
+    case "view-version-usage": {
+      const version = await api("resumes/" + encodeURIComponent(id));
+      if (target.isConnected)
+        openModal("Applications using this version", "<h3>" + e(version.label) + "</h3>" + versionUsage(version, true));
+      return;
+    }
     case "resume": {
       const v = await api("resumes/" + encodeURIComponent(id));
       openModal(
@@ -795,17 +802,39 @@ async function act(target) {
       modal.close();
       await render();
       return;
-    case "delete-resume":
-      openModal(
-        "Delete this résumé version?",
-        `<p>Versions referenced by an application must stay in the library.</p><div class="actions">${button("Delete version", "delete-resume-confirm", "danger", 'data-id="' + e(id) + '"')}${button("Keep version", "close")}</div>`,
-      );
+    case "delete-resume": {
+      const version = await api("resumes/" + encodeURIComponent(id));
+      if (!target.isConnected) return;
+      if (version.usage.total) {
+        openModal("This version is in use", "<h3>" + e(version.label) + "</h3>" + versionUsage(version, true));
+      } else {
+        openModal("Delete this version?", "<h3>" + e(version.label) + "</h3>" + versionUsage(version, true) +
+          `<div class="actions">${button("Delete version", "delete-resume-confirm", "danger", 'data-id="' + e(id) + '"')}${button("Keep version", "close")}</div>`);
+      }
       return;
+    }
     case "delete-resume-confirm":
       await api("resumes/" + id, { method: "DELETE" });
       modal.close();
       await render();
       return;
+    case "save-exit-review": {
+      const form = target.form;
+      if (form && busyForms.has(form)) return;
+      if (form) busyForms.add(form);
+      try {
+        const date = form?.elements.applied;
+        if (date && !date.readOnly && date.value !== date.defaultValue)
+          await saveDraft(active.draft_resume, active.draft_note, date.value);
+        if (target.isConnected && view === route().view && active?.id === route().id) {
+          go(listHash("applications", filters.applications).slice(1));
+          notify("Draft saved");
+        }
+      } finally {
+        if (form) busyForms.delete(form);
+      }
+      return;
+    }
     case "choose-resume":
     case "compare-use": {
       const origin = location.hash;

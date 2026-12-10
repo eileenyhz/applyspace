@@ -181,6 +181,100 @@ test("a submitted role can record its missing résumé once without rewriting th
   assert.equal(resume.id,v.id);
 });
 
+test("review dates survive saving and exiting without confirming a submission", async (t) => {
+  const s = setup(t);
+  const app = await s.record(), version = await s.version();
+  const path = "applications/" + app.id;
+  const date = "2025-02-17";
+  const body = { resumeId: version.id, note: "Accessibility case study", revision: app.revision };
+  const save = (data) => s.call(path + "/draft", "POST", data);
+  assert.equal((await save({ ...body, reviewDate: date })).status, 200);
+  s.restart();
+  const reopened = (await s.call(path)).data;
+  assert.equal(reopened.stage, "draft");
+  assert.ok(!reopened.submitted);
+  assert.equal(reopened.packet, null);
+  assert.equal(reopened.draft_resume, version.id);
+  assert.equal(reopened.draft_note, body.note);
+  assert.equal(reopened.draft_review_date, date);
+  assert.equal((await save({ ...body, reviewDate: "" })).status, 409);
+  const savedAgain = await save({ ...body, note: "Edited later", revision: reopened.revision });
+  assert.equal(savedAgain.status, 200);
+  assert.equal((await s.call(path)).data.draft_review_date, date);
+  assert.equal((await save({ ...body, reviewDate: "", revision: savedAgain.data.revision })).status, 200);
+  assert.ok(!(await s.call(path)).data.draft_review_date);
+});
+
+test("same-named versions show their own draft, submission and attachment references", async (t) => {
+  const s = setup(t);
+  const app = await s.record();
+  const path = "applications/" + app.id;
+  const form = new FormData();
+  form.set("file", new Blob(["%PDF-1.5\nPortfolio"], { type: "application/pdf" }), "Portfolio.pdf");
+  form.set("selectDraft", "1");
+  form.set("revision", String(app.revision));
+  const uploaded = await s.call(path + "/files", "POST", form);
+  assert.equal(uploaded.status, 201);
+  const original = uploaded.data, other = await s.version(original.label);
+  assert.notEqual(original.id, other.id);
+  const current = (await s.call(path)).data;
+  const lock = await s.call(path + "/lock", "POST", { confirm: true, revision: current.revision });
+  assert.equal(lock.status, 200);
+  const versions = (await s.call("resumes?q=Portfolio")).data.items;
+  const match = versions.find((item) => item.id === original.id);
+  const reference = { id: app.id, company: app.company, role: app.role, code: app.code,
+    draft: true, submitted: true, attachment: true };
+  assert.deepEqual(match.usage, { total: 1, applications: [reference] });
+  assert.deepEqual(versions.find((item) => item.id === other.id).usage, { total: 0, applications: [] });
+
+  assert.equal((await s.call(path + "/draft", "POST", {
+    resumeId: other.id, note: "New working version", revision: lock.data.revision,
+  })).status, 200);
+  assert.equal((await s.call(path + "/files/" + original.id, "DELETE")).status, 200);
+  const originalUrl = "resumes/" + original.id, otherUrl = "resumes/" + other.id;
+  const originalReference = (await s.call(originalUrl)).data.usage.applications[0];
+  assert.deepEqual(originalReference, { ...reference, draft: false, attachment: false });
+  assert.deepEqual((await s.call(otherUrl)).data.usage.applications,
+    [{ ...reference, submitted: false, attachment: false }]);
+  assert.equal((await s.call(originalUrl, "DELETE")).status, 409);
+  assert.equal((await s.call(otherUrl, "DELETE")).status, 409);
+  assert.equal((await s.call(originalUrl + "/file")).status, 200);
+  assert.deepEqual((await s.call(path)).data.packet, lock.data.packet);
+  assert.equal((await s.call(originalUrl, "GET", undefined, "two")).status, 404);
+});
+
+test("usage previews are bounded per version and scoped to the workspace even for matching IDs", async (t) => {
+  const s = setup(t);
+  const shared = await s.version("Portfolio"), otherOwner = await s.version("Private", "two");
+  s.sql.prepare("UPDATE resume_versions SET id=? WHERE owner=? AND id=?").run(shared.id, "two", otherOwner.id);
+  const jobs = [];
+  const use = async (app, owner) => {
+    const response = await s.call("applications/" + app.id + "/draft", "POST", {
+      resumeId: shared.id, revision: app.revision, note: "",
+    }, owner);
+    assert.equal(response.status, 200);
+  };
+  for (const suffix of [" A", " B", " C", " D"]) {
+    const app = await s.record("one", suffix);
+    await use(app, "one");
+    jobs.push(app.id);
+  }
+  const privateJob = await s.record("two", " private");
+  await use(privateJob, "two");
+  const { usage } = (await s.call("resumes?limit=1")).data.items[0];
+  assert.equal(usage.total, jobs.length);
+  assert.equal(usage.applications.length, 3);
+  assert.equal(new Set(usage.applications.map((a) => a.id)).size, 3);
+  assert.ok(usage.applications.every((a) => jobs.includes(a.id)));
+  const full = (await s.call("resumes/" + shared.id)).data.usage;
+  assert.deepEqual(full.applications.map((a) => a.id).sort(), jobs.sort());
+  const foreign = (await s.call("resumes/" + shared.id, "GET", undefined, "two")).data.usage;
+  assert.deepEqual(foreign.applications.map((a) => a.id), [privateJob.id]);
+  const fresh = await s.version("Unused");
+  assert.equal((await s.call("resumes/" + fresh.id, "DELETE")).status, 200);
+  assert.equal((await s.call("resumes/" + shared.id, "DELETE")).status, 409);
+});
+
 test("upcoming shows the next two scheduled events across roles independently of the list filters", async t => {
   const s = setup(t);
   const a=await s.record(), b=await s.record("one"," B"), other=await s.record("two");

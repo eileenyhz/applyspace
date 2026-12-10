@@ -20,6 +20,8 @@ import {
   safeURL,
   localDay,
   versionTools,
+  versionUsage,
+  versionSavedAt,
   addToResumeLibraryLabel,
   intakeLabels,
   confirmResumeSentLabel,
@@ -194,6 +196,7 @@ function versionCard(v, selectedId, canDrag) {
   return `<article class="version panel ${chosen ? "chosen" : ""}" ${canDrag ? 'draggable="true" data-drag-version="' + e(v.id) + '"' : ""}>
     <div class="version-top"><span class="eyebrow">${kind} version</span>${icon("resumes")}</div>
     <h3>${e(v.label)}</h3><p class="excerpt">${e(v.content || v.filename)}</p>
+    ${versionSavedAt(v.created)}${versionUsage(v)}
     <div class="actions">${button("Preview", "resume", "", idAttr(v.id))}${button(chosen ? "Selected" : "Use version", "choose-resume", chosen ? "soft" : "", idAttr(v.id))}</div></article>`;
 }
 
@@ -235,9 +238,13 @@ export function review(a, versions) {
   const v = versions.find((x) => x.id === a.draft_resume);
   if (!v) return materials(a, versions);
   const url = safeURL(a.source);
+  const exit = button("Save & exit", "save-exit-review");
+  const confirmation = a.packet?.resume
+    ? `<h2>Résumé sent</h2><p>${e(a.packet.resume.label)} was submitted on ${formatDay(a.submitted)}.</p><div class="actions">${link("View submitted résumé record", "record/" + a.id, "primary")}${exit}</div>`
+    : `<h2>Record what you sent</h2><p class="muted">After you apply with the employer, confirm the résumé you sent. ApplySpace keeps this version even if you upload a newer one.</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original posting</a>' : ""}<form class="form" data-form="lock"><label>Date submitted<input type="date" name="applied" value="${e(a.submitted ?? a.draft_review_date ?? localDay())}" ${a.submitted ? "readonly" : ""} max="${localDay()}" required></label><label class="check"><input type="checkbox" name="confirm" required> I submitted this résumé for this role.</label><div class="actions">${submit(confirmResumeSentLabel)}${exit}</div></form>`;
   return (
     fileHeader(a, a.packet ? "Review working draft" : "Review résumé", 3) +
-    `<div class="split"><section class="panel"><span class="eyebrow">${a.packet ? "Working résumé" : "Selected résumé"}</span>${paper(v.label, v.content, v.filename)}<div class="actions">${button("Preview résumé", "resume", "", idAttr(v.id))}${fileDownload(v)}${a.posting ? button("Saved posting", "posting") : ""}</div><hr><span class="eyebrow">Your note</span><p class="quote">${e(a.draft_note || "No note saved.")}</p></section><aside class="panel">${a.packet?.resume ? `<h2>Résumé sent</h2><p>${e(a.packet.resume.label)} was submitted on ${formatDay(a.submitted)}.</p><div class="actions">${link("View submitted résumé record", "record/" + a.id, "primary")}</div>` : `<h2>Record what you sent</h2><p class="muted">After you apply with the employer, confirm the résumé you sent. ApplySpace keeps this version even if you upload a newer one.</p>${url ? '<a class="source-link" target="_blank" rel="noreferrer" href="' + e(url) + '">Open original posting</a>' : ""}<form class="form" data-form="lock"><label>Date submitted<input type="date" name="applied" value="${e(a.submitted || localDay())}" ${a.submitted ? "readonly" : ""} max="${localDay()}" required></label><label class="check"><input type="checkbox" name="confirm" required> I submitted this résumé for this role.</label>${submit(confirmResumeSentLabel)}</form>`}</aside></div>`
+    `<div class="split"><section class="panel"><span class="eyebrow">${a.packet ? "Working résumé" : "Selected résumé"}</span>${paper(v.label, v.content, v.filename)}<div class="actions">${button("Preview résumé", "resume", "", idAttr(v.id))}${fileDownload(v)}${a.posting ? button("Saved posting", "posting") : ""}</div><hr><span class="eyebrow">Your note</span><p class="quote">${e(a.draft_note || "No note saved.")}</p></section><aside class="panel">${confirmation}</aside></div>`
   );
 }
 export function recallRecord(a) {
