@@ -49,7 +49,7 @@ test("upgrading an existing workspace preserves locked packets, file links and p
     sql.exec(read(tag + ".sql"));
   const after = sql
     .prepare(
-      `SELECT a.source,a.packet,a.revision,r.kind,r.storage_key
+      `SELECT a.source,a.packet,a.revision,a.draft_review_date,r.kind,r.storage_key
      FROM applications a JOIN application_files f ON a.owner=f.owner AND a.id=f.application_id
      JOIN resume_versions r ON f.owner=r.owner AND f.resume_id=r.id WHERE a.owner='alex'`,
     )
@@ -60,6 +60,7 @@ test("upgrading an existing workspace preserves locked packets, file links and p
       source: url,
       packet,
       revision: 4,
+      draft_review_date: null,
       kind: "resume",
       storage_key: "resumes/file",
     },

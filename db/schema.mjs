@@ -47,6 +47,7 @@ export const applications = sqliteTable(
     outcome: text("outcome").notNull(),
     draftResume: text("draft_resume"),
     draftNote: text("draft_note").notNull(),
+    draftReviewDate: text("draft_review_date"),
     packet: text("packet"),
     submitted: text("submitted"),
     created: text("created").notNull(),

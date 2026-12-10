@@ -64,6 +64,32 @@ export function submit(label) {
 export function idAttr(id) {
   return `data-id="${e(id)}"`;
 }
+export function versionUsage(version, full = false) {
+  const usage = version.usage;
+  if (!usage) return "";
+  if (!usage.total) return '<p class="version-usage muted">No application references</p>';
+  const applications = full ? usage.applications : usage.applications.slice(0, 2);
+  const count = usage.total + (usage.total === 1 ? " application" : " applications");
+  const items = applications.map((app) => {
+    const reasons = [];
+    if (app.submitted) reasons.push("Submitted");
+    if (app.draft) reasons.push("Draft selection");
+    if (app.attachment) reasons.push("Attached file");
+    const names = e(app.company) + " · " + e(app.role);
+    const code = full && app.code ? " · #" + e(app.code) : "";
+    return `<li><a href="#application/${e(encodeURIComponent(app.id))}">${names}</a><small>${full ? reasons.join(" · ") : reasons[0]}${code}</small></li>`;
+  });
+  const more = !full && applications.length < usage.total
+    ? button("View all " + count, "view-version-usage", "quiet", idAttr(version.id))
+    : "";
+  return `<div class="version-usage"><strong>Used in ${count}</strong><ul>${items.join("")}</ul>${more}</div>`;
+}
+export function versionSavedAt(created) {
+  if (!created) return "";
+  const when = created.length === 10 ? formatDay(created)
+    : formatDay(created) + " · " + formatTime(new Date(created).getTime());
+  return "<small>Saved " + e(when) + "</small>";
+}
 export function badge(row) {
   const stage = Object.hasOwn(stages, row.stage) ? row.stage : "draft";
   return `<span class="badge ${stage} ${e(row.outcome)}">${e(outcomes[row.outcome] || stages[stage])}</span>`;

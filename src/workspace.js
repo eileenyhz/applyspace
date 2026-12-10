@@ -15,6 +15,8 @@ import {
   idAttr,
   paper,
   versionTools,
+  versionUsage,
+  versionSavedAt,
   addToResumeLibraryLabel,
   intakeLabels,
 } from "./ui.js";
@@ -176,6 +178,17 @@ export function applications(result, filter, recall = false) {
     ${upcomingEvents(result.upcoming)}
     <section class="application-list" aria-labelledby="applications-heading"><h2 id="applications-heading">All applications</h2>${toolbar}${summary}${list}</section>`;
 }
+function libraryCard(v) {
+  const kind = v.kind === "support" ? "Supporting document" : v.filename ? (v.format === "docx" ? "DOCX version" : "PDF version") : "Text version";
+  const deleteControl = v.usage?.total > 0
+    ? '<span class="version-protected">' + icon("lock") + 'Deletion protected</span>'
+    : button("Delete", "delete-resume", "quiet", idAttr(v.id));
+  return `<section class="panel version">
+    <div class="version-top"><span class="eyebrow">${kind}</span>${icon("resumes")}</div>
+    ${paper(v.label, v.content, v.filename)}
+    <div class="version-foot">${versionSavedAt(v.created)}${versionUsage(v)}
+    <div class="actions">${button("View version", "resume", "", idAttr(v.id))}${deleteControl}</div></div></section>`;
+}
 export function library(versions, data, query, kind = "resume") {
   return (
     heading(
@@ -188,7 +201,7 @@ export function library(versions, data, query, kind = "resume") {
     `<label class="library-kind">File type <select id="library-kind">${options({ resume: "Résumés", support: "Supporting documents", all: "All files" }, kind)}</select></label>` +
     versionTools(data, query) +
     (versions.length
-      ? `<div class="version-grid">${versions.map((v) => `<section class="panel version"><div class="version-top"><span class="eyebrow">${v.kind === "support" ? "Supporting document" : v.filename ? (v.format === "docx" ? "DOCX version" : "PDF version") : "Text version"}</span>${icon("resumes")}</div>${paper(v.label, v.content, v.filename)}<div class="version-foot"><small>Saved ${formatDay(v.created)}</small><div class="actions">${button("View version", "resume", "", idAttr(v.id))}${button("Delete", "delete-resume", "quiet", idAttr(v.id))}</div></div></section>`).join("")}</div>`
+      ? `<div class="version-grid">${versions.map(libraryCard).join("")}</div>`
       : empty(
           query
             ? "No matching files"

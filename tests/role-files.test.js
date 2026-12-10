@@ -54,6 +54,39 @@ test("the résumé library action and the application folder make selection expl
   assert.doesNotMatch(selected + locked, /Select a version or drop it here/);
 });
 
+test("review lets a user exit an unconfirmed draft with the saved date", () => {
+  const version = { id: "r1", label: "Portfolio" };
+  const app = { id: "a", code: "A101", company: "Atlas", role: "Designer",
+    draft_resume: version.id, draft_review_date: "2025-02-17" };
+  const html = review(app, [version]);
+  const exit = html.match(/<button\b[^>]*data-act="save-exit-review"[^>]*>[^<]*<\/button>/)?.[0];
+  assert.ok(exit, "Review should have an explicit exit button");
+  assert.match(exit, /type="button"/);
+  assert.match(exit, /Save &amp; exit/i);
+  assert.match(html, /name="applied"[^>]*value="2025-02-17"/);
+  assert.match(html, /type="checkbox" name="confirm" required>/);
+  assert.match(html, /type="submit">Confirm résumé sent/);
+});
+
+test("materials and library cards identify each version's own application links", () => {
+  const app = { id: "a", code: "A101", company: "Atlas", role: "Designer" };
+  const used = { id: "r1", label: "Portfolio", usage: { total: 1, applications: [
+    { id: "atlas-role", code: "P101", company: "Atlas", role: "Designer",
+      submitted: true, draft: false, attachment: false },
+  ] } };
+  const idle = { id: "r2", label: "Portfolio", usage: { total: 0, applications: [] } };
+  const versions = [used, idle], page = { total: 2, pages: 1, page: 1 };
+  for (const html of [library(versions, page, ""), materials(app, versions, page), materials(app, versions, page, "", true)]) {
+    const links = [...html.matchAll(/<a\b[^>]*href="#application\/atlas-role"[^>]*>([\s\S]*?)<\/a>/g)];
+    assert.equal(links.length, 1);
+    assert.match(links[0][1], /Atlas/);
+    assert.match(links[0][1], /Designer/);
+  }
+  const external = library(versions, page, "");
+  assert.doesNotMatch(external, /data-act="delete-resume"[^>]*data-id="r1"/);
+  assert.match(external, /data-act="delete-resume"[^>]*data-id="r2"/);
+});
+
 test("the résumé and supporting-document panels keep their upload controls and files separate", () => {
   const record = {
     id: "role-one", code: "A101", company: "Atlas", role: "PM",

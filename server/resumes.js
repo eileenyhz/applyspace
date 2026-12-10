@@ -16,6 +16,42 @@ import { readDocx, docxMime } from "../shared/docx.js";
 
 const LIMIT = 8 * 1024 * 1024;
 const COLUMNS = "id,label,content,filename,bytes,created,kind,CASE WHEN storage_key LIKE 'docx/%' THEN 'docx' ELSE 'pdf' END AS format";
+
+async function addApplicationUsage(ctx, versions, previewLimit = null) {
+  if (!versions.length) return;
+  const byId = new Map(versions.map((version) => [version.id, version]));
+  for (const version of versions) version.usage = { total: 0, applications: [] };
+  // A single application can attach, select and confirm the same version.
+  const references = await rows(ctx, `WITH requested(id) AS (SELECT value FROM json_each(?)),
+    links(version_id, application_id, draft, submitted, attachment) AS (
+      SELECT draft_resume, id, 1, 0, 0 FROM applications
+        WHERE owner=? AND draft_resume IN (SELECT id FROM requested)
+      UNION ALL
+      SELECT json_extract(packet,'$.resume.id'), id, 0, 1, 0 FROM applications
+        WHERE owner=? AND json_extract(packet,'$.resume.id') IN (SELECT id FROM requested)
+      UNION ALL
+      SELECT resume_id, application_id, 0, 0, 1 FROM application_files
+        WHERE owner=? AND resume_id IN (SELECT id FROM requested)
+    ), grouped AS (
+      SELECT version_id, application_id, max(draft) AS draft, max(submitted) AS submitted,
+        max(attachment) AS attachment FROM links GROUP BY version_id, application_id
+    ), ranked AS (
+      SELECT g.*, a.company, a.role, a.code, count(*) OVER (PARTITION BY version_id) AS total,
+        row_number() OVER (PARTITION BY version_id ORDER BY a.updated DESC, a.id) AS position
+      FROM grouped g JOIN applications a ON a.owner=? AND a.id=g.application_id
+    )
+    SELECT * FROM ranked WHERE ? IS NULL OR position<=? ORDER BY version_id, position`,
+    JSON.stringify([...byId.keys()]), ctx.owner, ctx.owner, ctx.owner, ctx.owner, previewLimit, previewLimit);
+  for (const row of references) {
+    const usage = byId.get(row.version_id).usage;
+    usage.total = row.total;
+    usage.applications.push({
+      id: row.application_id, company: row.company, role: row.role, code: row.code,
+      draft: Boolean(row.draft), submitted: Boolean(row.submitted), attachment: Boolean(row.attachment),
+    });
+  }
+}
+
 export async function listResumes(ctx, params) {
   const q = field(params.get("q"), "résumé search", 180).toLowerCase();
   const limit = Math.min(
@@ -47,6 +83,7 @@ export async function listResumes(ctx, params) {
     limit,
     (page - 1) * limit,
   );
+  await addApplicationUsage(ctx, items, 3);
   return json({ items, total: count.n, page, pages, limit });
 }
 export async function oneResume(ctx, id) {
@@ -57,6 +94,7 @@ export async function oneResume(ctx, id) {
     id,
   );
   if (!v) missing();
+  await addApplicationUsage(ctx, [v]);
   return json(v);
 }
 export async function readResumeForm(req) {
