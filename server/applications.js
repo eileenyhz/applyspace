@@ -422,7 +422,7 @@ export async function changeStage(ctx, id, data) {
 export async function deleteApp(ctx, id, data) {
   const app = await getApp(ctx, id);
   if (data.code !== app.code)
-    reject(400, "Enter the application ID to delete this file.");
+    reject(400, "Enter the application ID shown to confirm deletion.");
   requireChange(
     await run(
       ctx,

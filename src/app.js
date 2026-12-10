@@ -147,7 +147,7 @@ function modalValues() {
     [key, typeof value === "string" ? value : value.name ? [value.name,value.size,value.lastModified] : null])) : "";
 }
 function dismissModal(trigger = document.activeElement) {
-  if (modalValues() === initialModalValues) {
+  if (modal.querySelector('form[data-form="delete-app"]') || modalValues() === initialModalValues) {
     modal.close();
     return;
   }
@@ -372,7 +372,7 @@ async function render({ preserveSearch = false, focusControl = "" } = {}) {
       const control = document.getElementById(focusControl);
       const fallback =
         (focusControl.startsWith("sent-version-") && document.getElementById("list-filters-trigger")) ||
-        root.querySelector(".pager button:not(:disabled)") || document.getElementById("workspace-search");
+        root.querySelector(".pager button:not(:disabled)") || document.getElementById("workspace-search") || document.getElementById("main");
       (control && !control.disabled ? control : fallback)?.focus({
         preventScroll: true,
       });
@@ -819,12 +819,20 @@ async function act(target) {
       stageModal(app);
       return;
     }
-    case "delete-app":
+    case "delete-app": {
+      const origin = location.hash;
+      const app = await api("applications/" + encodeURIComponent(id));
+      if (!target.isConnected || modalOpener !== target || location.hash !== origin) return;
       openModal(
-        "Delete application file?",
-        `<form class="form" data-form="delete-app"><p>This removes this role's packet, interviews and brief. Your résumé library is kept.</p><label>Type ${e(active.code)} to confirm<input required name="code" autocomplete="off"></label>${submit("Delete application")}</form>`,
+        "Delete application?",
+        `<form class="form" data-form="delete-app" data-id="${e(app.id)}" data-revision="${e(app.revision)}">
+          <p><strong>${e(app.role)}</strong> at <strong>${e(app.company)}</strong></p>
+          <p>This permanently deletes the posting, submission record, linked invitations, interviews, prep sessions and interview brief for this role. Your résumé library keeps its files.</p>
+          <label>Type <strong>${e(app.code)}</strong> to confirm<input required name="code" autocomplete="off" spellcheck="false"></label>
+          <div class="actions">${button("Keep application", "close")}<button class="btn danger" type="submit">Delete application</button></div></form>`,
       );
       return;
+    }
     case "add-interview":
     case "add-prep":
       eventModal(active, name === "add-prep" ? "prep" : "interview");
@@ -1148,14 +1156,19 @@ async function submitted(form) {
       await render({ focusControl: route().view === "applications" ? "edit-stage-" + appId : "" });
       return;
     }
-    case "delete-app":
-      await api("applications/" + active.id, {
+    case "delete-app": {
+      const appId = form.dataset.id;
+      await api("applications/" + encodeURIComponent(appId), {
         method: "DELETE",
-        data: { code: data.code, revision: active.revision },
+        data: { code: data.code.trim(), revision: Number(form.dataset.revision) },
       });
-      modal.close();
-      go("applications");
+      if (modal.contains(form)) modal.close();
+      notify("Application deleted");
+      const current = route();
+      if (current.view === "applications") await render({ focusControl: "workspace-search" });
+      else if (current.id === appId) go(listHash("applications", filters.applications).slice(1));
       return;
+    }
     case "invite":
       await api("invitations", { method: "POST", data });
       modal.close();

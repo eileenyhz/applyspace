@@ -146,8 +146,9 @@ function applicationTable(items) {
   const rows = items.map(a => `<tr data-route="application/${e(a.id)}">
     <td><a class="company-cell" href="#application/${e(a.id)}" aria-label="${e(a.company)}, ${e(a.role)}"><span class="company-mark" aria-hidden="true">${e(Array.from(a.company)[0])}</span><strong>${e(a.company)}</strong></a></td>
     <td class="role-cell">${e(a.role)}</td><td class="stage-cell">${stageControl(a)}</td>
-    <td class="sent-cell"><span class="mobile-sent-label" aria-hidden="true">Résumé sent</span>${sentVersion(a)}</td></tr>`).join("");
-  return `<div class="table-wrap applications-ledger"><table role="table" aria-label="All applications"><thead><tr><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Stage</th><th scope="col">Résumé sent</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <td class="sent-cell"><span class="mobile-sent-label" aria-hidden="true">Résumé sent</span>${sentVersion(a)}</td>
+    <td class="application-actions"><button type="button" class="row-delete" data-act="delete-app" ${idAttr(a.id)} aria-haspopup="dialog" aria-label="Delete application for ${e(a.role)} at ${e(a.company)} (#${e(a.code)})" title="Delete application">${icon("trash")}</button></td></tr>`).join("");
+  return `<div class="table-wrap applications-ledger"><table role="table" aria-label="All applications"><thead><tr><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Stage</th><th scope="col">Résumé sent</th><th scope="col" class="application-actions">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 export function applications(result, filter, recall = false) {
