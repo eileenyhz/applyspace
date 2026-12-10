@@ -759,28 +759,42 @@ test("source citations are verified and editing or dismissing prep does not alte
   assert.equal(details.points[0].quote, input.quote);
   assert.deepEqual(details.packet, a.packet);
 });
-test("file deletion cascades related notes and scheduled events, and leaves the user’s version available", async (t) => {
+test("deleting an application requires its owner's code and current revision and preserves library files", async (t) => {
   const s = setup(t),
     a = await s.locked(),
+    other = await s.record("one", " II"),
     path = "applications/" + a.id;
-  await s.call(path + "/events", "POST", {
+  const invitation = await s.call("invitations", "POST", {
+    sender: "Atlas", subject: "Portfolio interview", body: "Please bring your portfolio.",
+  });
+  assert.equal(invitation.status, 201);
+  assert.equal((await s.call("invitations/" + invitation.data.id, "PATCH", { applicationId: a.id })).status, 200);
+  const attachment = new FormData();
+  attachment.set("kind", "support");
+  attachment.set("file", new Blob(["%PDF-1.4\nPortfolio fixture"]), "portfolio.pdf");
+  const uploaded = await s.call(path + "/files", "POST", attachment);
+  assert.equal(uploaded.status, 201);
+  const prep = await s.call(path + "/events", "POST", {
     kind: "prep",
     title: "Read",
     starts: Date.now() + 86400000,
     minutes: 30,
   });
-  await s.call(path + "/points", "POST", { text: "Introduce the project" });
+  assert.equal(prep.status, 201);
+  assert.equal((await s.call(path + "/points", "POST", { text: "Introduce the project" })).status, 201);
   const latest = (await s.call(path)).data;
-  assert.equal(
-    (
-      await s.call(path, "DELETE", {
-        code: latest.code,
-        revision: latest.revision,
-      })
-    ).status,
-    200,
-  );
+  const confirmation = { code: latest.code, revision: latest.revision };
+  assert.equal((await s.call(path, "DELETE", confirmation, "two")).status, 404);
+  assert.equal((await s.call(path, "DELETE", { ...confirmation, code: other.code })).status, 400);
+  assert.equal((await s.call(path, "DELETE", { ...confirmation, revision: latest.revision - 1 })).status, 409);
+  assert.equal((await s.call(path)).data.points.length, 1);
+  assert.equal((await s.call(path, "DELETE", confirmation)).status, 200);
   assert.equal((await s.call(path)).status, 404);
+  assert.deepEqual((await s.call("applications")).data.items.map(app => app.id), [other.id]);
+  assert.equal((await s.call("invitations")).data.items.length, 0);
+  assert.equal(s.sql.prepare("SELECT count(*) AS n FROM brief_points WHERE application_id = ?").get(a.id).n, 0);
+  assert.equal(s.sql.prepare("SELECT count(*) AS n FROM application_files WHERE application_id = ?").get(a.id).n, 0);
+  assert.equal((await s.call("resumes/" + uploaded.data.id + "/file")).data, "%PDF-1.4\nPortfolio fixture");
   assert.equal(
     (
       await s.call(

@@ -33,6 +33,7 @@ const glyphs = {
   inbox: "M3 5h18v14H3z M3 5l9 7 9-7",
   calendar: "M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18",
   plus: "M12 5v14 M5 12h14",
+  trash: "M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
   lock: "M5 11h14v10H5z M8 11V8a4 4 0 0 1 8 0v3",
   source:
     "M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2 M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2",
